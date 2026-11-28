@@ -1,5 +1,4 @@
 import glob
-import os
 import re
 import shutil
 import xml.etree.ElementTree as ET
@@ -17,7 +16,7 @@ from ruamel.yaml import YAML
 
 import togura.migrate as migrate_repository
 from togura import html, importer, jalc, jpcoar, resourcesync, ro_crate
-from togura.config import Config
+from togura.config import Config, write_config
 
 __version__ = metadata.version("togura")
 app = typer.Typer()
@@ -44,103 +43,116 @@ def main(
     pass
 
 
+PACKAGE_DIR = Path(__file__).parent
+# init で作成する空のディレクトリ
+INIT_DIRS = ["archive", "public/.well-known", "schema", "trash", "work"]
+# init でパッケージからコピーするディレクトリ
+INIT_COPY_DIRS = ["samples", "templates", ".vscode"]
+
+
 @app.command()
-def init(dir_name: Path = typer.Argument()):
+def init(
+    dir_name: Annotated[
+        Path, typer.Argument(help="作成するフォルダ。省略時は現在のフォルダ")
+    ] = Path("."),
+):
     """
     Toguraのフォルダ（ディレクトリ）を設定します。
     """
 
-    if dir_name is None:
-        dest_dir = Path.cwd()
-    else:
-        dest_dir = dir_name
-
     # 初期ディレクトリを作成する
-    os.makedirs(dest_dir, exist_ok=True)
-    os.makedirs(f"{dest_dir}/archive", exist_ok=True)
-    os.makedirs(f"{dest_dir}/public/.well-known", exist_ok=True)
-    os.makedirs(f"{dest_dir}/schema", exist_ok=True)
-    os.makedirs(f"{dest_dir}/trash", exist_ok=True)
-    os.makedirs(f"{dest_dir}/work", exist_ok=True)
-    shutil.copy(
-        f"{Path(__file__).parent}/schema/jpcoar.json", f"{dest_dir}/schema/jpcoar.json"
-    )
-    shutil.copytree(
-        f"{Path(__file__).parent}/samples", f"{dest_dir}/samples", dirs_exist_ok=True
-    )
-    shutil.copytree(
-        f"{Path(__file__).parent}/templates",
-        f"{dest_dir}/templates",
-        dirs_exist_ok=True,
-    )
-    shutil.copytree(
-        f"{Path(__file__).parent}/.vscode", f"{dest_dir}/.vscode", dirs_exist_ok=True
-    )
+    for name in INIT_DIRS:
+        (dir_name / name).mkdir(parents=True, exist_ok=True)
 
-    # テンプレートのヘッダーファイルをコピーする
-    if not os.path.isfile(f"{Path.cwd()}/templates/head_custom.html"):
-        shutil.copyfile(
-            f"{Path(__file__).parent}/templates/bootstrap.html",
-            f"{dest_dir}/templates/head_custom.html",
-        )
+    shutil.copy(PACKAGE_DIR / "schema" / "jpcoar.json", dir_name / "schema")
+    for name in INIT_COPY_DIRS:
+        shutil.copytree(PACKAGE_DIR / name, dir_name / name, dirs_exist_ok=True)
+
+    # テンプレートのヘッダーファイルをコピーする。編集済みのファイルは上書きしない
+    head_custom = dir_name / "templates" / "head_custom.html"
+    if not head_custom.exists():
+        shutil.copyfile(PACKAGE_DIR / "templates" / "bootstrap.html", head_custom)
 
 
-# 設定ファイルを作成する
+DEFAULT_ORGANIZATION = "鳥座大学"
+DEFAULT_BASE_URL = "https://togura.example.jp"
+DEFAULT_JALC_SITE_ID = "SI/togura.dummy"
+DEFAULT_LOGO_FILENAME = "logo.png"
+
+
+def ask(message: str, default: str = "") -> str:
+    """入力を受け付け、空欄の場合は初期値を返す"""
+    return input(message).strip() or default
+
+
 @app.command()
 def setup():
     """
     Toguraの初期設定を行います。
     """
 
-    organization = (
-        input("組織名を入力してください（初期値: 鳥座大学）:").strip() or "鳥座大学"
+    organization = ask(
+        f"組織名を入力してください（初期値: {DEFAULT_ORGANIZATION}）:",
+        DEFAULT_ORGANIZATION,
     )
     default_site_name = f"{organization}機関リポジトリ"
-    default_base_url = "https://togura.example.jp"
-    default_jalc_site_id = "SI/togura.dummy"
-
-    site_name = (
-        input(
-            f"機関リポジトリの名称を入力してください（初期値: {default_site_name}）:"
-        ).strip()
-        or default_site_name
+    site_name = ask(
+        f"機関リポジトリの名称を入力してください（初期値: {default_site_name}）:",
+        default_site_name,
     )
-
-    base_url = (
-        input(
-            f"機関リポジトリのトップページのURLを入力してください（初期値: {default_base_url}）:"
-        ).strip()
-        or default_base_url
+    base_url = ask(
+        f"機関リポジトリのトップページのURLを入力してください（初期値: {DEFAULT_BASE_URL}）:",
+        DEFAULT_BASE_URL,
     )
-
-    email = input("メールアドレスを入力してください。空欄でもかまいません:").strip()
-
+    email = ask("メールアドレスを入力してください。空欄でもかまいません:")
+    # APIキーは画面に表示しない
     openalex_api_key = pwinput.pwinput(
         "OpenAlexのWebAPIキーを入力してください。OpenAlexからの書誌情報の取得を行わない場合は、空欄のままでかまいません:",
         mask="*",
     ).strip()
-
-    jalc_site_id = (
-        input(
-            f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {default_jalc_site_id}）:"
-        ).strip()
-        or default_jalc_site_id
+    jalc_site_id = ask(
+        f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {DEFAULT_JALC_SITE_ID}）:",
+        DEFAULT_JALC_SITE_ID,
     )
 
-    yaml = YAML()
-    with open(f"{Path.cwd()}/config.yaml", "w", encoding="utf-8") as file:
-        yaml.dump(
-            {
-                "organization": organization,
-                "site_name": site_name,
-                "base_url": base_url,
-                "email": email,
-                "openalex_api_key": openalex_api_key,
-                "jalc_site_id": jalc_site_id,
-                "logo_filename": "logo.png",
-            },
-            file,
-        )
+    write_config(
+        Path.cwd() / "config.yaml",
+        {
+            "organization": organization,
+            "site_name": site_name,
+            "base_url": base_url,
+            "email": email,
+            "openalex_api_key": openalex_api_key,
+            "jalc_site_id": jalc_site_id,
+            "logo_filename": DEFAULT_LOGO_FILENAME,
+        },
+    )
+
+
+def entry_id_of(path: Path) -> str:
+    """資料のフォルダ名から登録番号を取り出す。フォルダ名は「登録番号_任意の文字列」"""
+    return path.name.split("_")[0]
+
+
+def check_entry_ids(paths: list[Path]) -> None:
+    """登録番号の書式と重複を確認し、問題があればエラーを表示して終了する"""
+    for path in paths:
+        entry_id = entry_id_of(path)
+        if not re.fullmatch(r"[0-9]+", entry_id):
+            typer.echo(
+                f"エラー: 登録番号 {entry_id} の書式が正しくありません。半角の数字に変更してください。また、登録番号のあとに _ （アンダースコア）を入力していることを確認してください。",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+
+    counts = Counter(entry_id_of(path) for path in paths)
+    for entry_id, count in counts.items():
+        if count > 1:
+            typer.echo(
+                f"エラー: 登録番号 {entry_id} が重複しています。別の番号を使用してください。",
+                err=True,
+            )
+            raise typer.Exit(code=1)
 
 
 @app.command()
@@ -148,50 +160,36 @@ def generate():
     """
     HTMLファイルとメタデータファイルを出力します。
     """
-    data_dir = f"{Path.cwd()}/work"
-    output_dir = f"{Path.cwd()}/public"
-    trash_dir = f"{Path.cwd()}/trash"
+    data_dir = Path.cwd() / "work"
+    output_dir = Path.cwd() / "public"
+    trash_dir = Path.cwd() / "trash"
     base_url = Config().base_url
     yaml = YAML()
 
-    paths = sorted(glob.glob(f"{data_dir}/*"))
-    ids = sorted([os.path.basename(path).split("_")[0] for path in paths])
-    if len(paths) != len(set(ids)):
-        # duplicate_ids = ", ".join(Counter(ids).items())
-        for duplicate_id in Counter(ids).items():
-            if duplicate_id[1] > 1:
-                raise Exception(
-                    f"エラー: 登録番号 {duplicate_id[0]} が重複しています。別の番号を使用してください。"
-                )
+    paths = sorted(data_dir.glob("*"))
+    # 出力を始める前に、すべての資料の登録番号を確認する
+    check_entry_ids(paths)
 
     for path in paths:
-        entry_id = os.path.basename(path).split("_")[0]
-
-        if not re.search(r"\d+", entry_id):
-            raise Exception(
-                f"エラー: 登録番号 {entry_id} の書式が正しくありません。半角の数字に変更してください。また、登録番号のあとに _ （アンダースコア）を入力していることを確認してください。"
-            )
-
-        yaml_path = f"{path}/jpcoar20.yaml"
+        yaml_path = path / "jpcoar20.yaml"
         with open(yaml_path, encoding="utf-8") as file:
             entry = yaml.load(file)
-            entry["id"] = entry_id
+        entry["id"] = entry_id_of(path)
 
-            try:
-                root = jpcoar.generate(entry, base_url)
-                jpcoar.add_directory_file(path, entry, root, base_url)
-                ro_crate.generate(path, output_dir, root)
-                jalc.generate(path, output_dir, base_url)
-            except KeyError as e:
-                typer.echo(f"以下のメタデータの{e}にエラーがあります。")
-                typer.echo(yaml_path)
-                raise typer.Exit(code=1)
+        try:
+            root = jpcoar.generate(entry, base_url)
+            jpcoar.add_directory_file(path, entry, root, base_url)
+            ro_crate.generate(path, output_dir, root)
+            jalc.generate(path, output_dir, base_url)
+        except KeyError as e:
+            typer.echo(f"以下のメタデータの{e}にエラーがあります。", err=True)
+            typer.echo(yaml_path, err=True)
+            raise typer.Exit(code=1) from e
 
     html.generate(data_dir, output_dir, base_url)
     resourcesync.generate(output_dir, trash_dir, base_url)
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
-    typer.Exit(code=0)
 
 
 @app.command()
