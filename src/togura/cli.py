@@ -503,14 +503,25 @@ def import_from_work_id(
 
 @work_file_app.command("create-by-author-id")
 def generate_work_id_from_author_id(
-    author_id_file: str = typer.Argument(..., help="著者識別子一覧のExcelファイル"),
-    work_id_file: str = typer.Argument(..., help="資料識別子一覧のExcelファイル"),
+    author_id_file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True, dir_okay=False, help="著者識別子一覧のExcelファイル"
+        ),
+    ],
+    work_id_file: Annotated[
+        Path, typer.Argument(dir_okay=False, help="資料識別子一覧のExcelファイル")
+    ],
 ):
     """
     著者識別子の一覧から資料識別子の一覧を作成します。
     """
-
-    importer.generate_work_id_from_author_id(author_id_file, work_id_file)
+    try:
+        importer.generate_work_id_from_author_id(author_id_file, work_id_file)
+    except importer.AuthorIdFileError as e:
+        typer.echo(f"エラー: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"{work_id_file} を作成しました。")
 
 
 if __name__ == "__main__":
