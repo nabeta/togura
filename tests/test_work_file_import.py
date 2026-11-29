@@ -73,6 +73,16 @@ class FakeWorks:
         return FakeWorks.works[doi]
 
 
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """テストでは外部のWebAPIに接続しない"""
+
+    def fail(*args, **kwargs):
+        raise AssertionError(f"外部に接続しようとしました: {args}")
+
+    monkeypatch.setattr(importer.requests, "get", fail)
+
+
 @pytest.fixture
 def fake_works(monkeypatch):
     FakeWorks.works = {
@@ -231,10 +241,10 @@ def test_import(project, fake_works):
                 None,
                 None,
             ],
-            # DOIでない行
+            # DOIでもCiNii ResearchのURLでもない行
             [
                 1002,
-                "https://ci.nii.ac.jp/naid/1",
+                "https://example.com/paper/1",
                 2013,
                 None,
                 None,

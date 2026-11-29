@@ -12,6 +12,7 @@ from pyalex import Works
 from requests import HTTPError
 from ruamel.yaml import YAML
 
+from togura import cinii
 from togura.config import Config
 
 logger = getLogger(__name__)
@@ -54,9 +55,9 @@ def import_from_work_id(file):
             continue
 
         doi_url = doi_url_from_cell(url)
-        if doi_url is None:
+        if doi_url is None and not cinii.is_cinii_url(url):
             logger.warning(
-                f"登録番号 {entry_id} の {url} はDOIではないため、スキップしました"
+                f"登録番号 {entry_id} の {url} はDOIでもCiNii ResearchのURLでもないため、スキップしました"
             )
             continue
 
@@ -68,16 +69,34 @@ def import_from_work_id(file):
             )
             continue
 
-        # OpenAlexからメタデータを取得
-        try:
-            work = Works()[doi_url]
-        except HTTPError:
-            logger.error(f"{doi_url}は見つかりませんでした")
-            continue
-
-        created.append(write_entry(work_dir, entry_id, generate_entry(work)))
+        if doi_url is not None:
+            entry = entry_from_openalex(doi_url)
+        else:
+            entry = entry_from_cinii(url.strip())
+        if entry is not None:
+            created.append(write_entry(work_dir, entry_id, entry))
 
     return created
+
+
+def entry_from_openalex(doi_url):
+    """OpenAlexからメタデータを取得する。見つからなければ None を返す"""
+    try:
+        work = Works()[doi_url]
+    except HTTPError:
+        logger.error(f"{doi_url}は見つかりませんでした")
+        return None
+    return generate_entry(work)
+
+
+def entry_from_cinii(url):
+    """CiNii Researchからメタデータを取得する。取得できなければ None を返す"""
+    try:
+        record = cinii.fetch_record(url, Config().cinii_api_key)
+    except cinii.CiNiiAccessError as e:
+        logger.warning(f"{e}。スキップしました")
+        return None
+    return cinii.generate_entry(record)
 
 
 def normalize_entry_id(value):
@@ -216,9 +235,13 @@ def fetch_openalex_work(doi_url):
 
 
 def fetch_cinii_work(url):
-    """CiNii Researchから書誌情報を取得する"""
+    """CiNii Researchから書誌情報を取得する。APIキーは appid として送信する"""
     try:
-        response = requests.get(f"{url}.json", timeout=REQUEST_TIMEOUT)
+        response = requests.get(
+            f"{url}.json",
+            params=cinii.api_key_params(Config().cinii_api_key),
+            timeout=REQUEST_TIMEOUT,
+        )
         response.raise_for_status()
         work = response.json()
     except (requests.RequestException, ValueError):

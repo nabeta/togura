@@ -113,6 +113,10 @@ def setup():
         "OpenAlexのWebAPIキーを入力してください。OpenAlexからの書誌情報の取得を行わない場合は、空欄のままでかまいません:",
         mask="*",
     ).strip()
+    cinii_api_key = pwinput.pwinput(
+        "CiNii ResearchのWebAPIキーを入力してください。CiNii Researchからの書誌情報の取得を行わない場合は、空欄のままでかまいません:",
+        mask="*",
+    ).strip()
     jalc_site_id = ask(
         f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {DEFAULT_JALC_SITE_ID}）:",
         DEFAULT_JALC_SITE_ID,
@@ -126,6 +130,7 @@ def setup():
             "base_url": base_url,
             "email": email,
             "openalex_api_key": openalex_api_key,
+            "cinii_api_key": cinii_api_key,
             "jalc_site_id": jalc_site_id,
             "logo_filename": DEFAULT_LOGO_FILENAME,
         },
