@@ -167,3 +167,25 @@ def test_generate_rights_holder_valid_against_xsd():
     ]
     root = jpcoar.generate(entry, "https://togura.example.jp")
     xmlschema.XMLSchema(JPCOAR_XSD).validate(ET.tostring(root, encoding="unicode"))
+
+
+@pytest.mark.parametrize(
+    "jpcoar_publisher",
+    [
+        {"publisher_name": [{"publisher_name": "須原屋, 茂兵衞", "lang": "ja"}]},
+        {"location": [{"location": "江戸", "lang": "ja"}]},
+        {"publication_place": [{"publication_place": "JPN"}]},
+        {},
+    ],
+)
+def test_generate_jpcoar_publisher_optional_items(jpcoar_publisher):
+    """出版者情報の項目は任意のため、記述されていない項目があってもエラーにならない"""
+    entry = {
+        "id": 1,
+        "title": [{"title": "出版者情報のテスト", "lang": "ja"}],
+        "type": "book",
+        "jpcoar_publisher": [jpcoar_publisher],
+    }
+    root = jpcoar.generate(entry, "https://togura.example.jp")
+    [publisher] = root.findall("jpcoar:publisher", {"jpcoar": jpcoar.ns["jpcoar"]})
+    assert len(publisher) == sum(len(v) for v in jpcoar_publisher.values())

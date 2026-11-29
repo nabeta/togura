@@ -49,6 +49,9 @@ def generate(data_dir, output_dir, root):
     # 内容記述をルートデータセットの abstract・description に追加する
     add_descriptions(crate, entry.get("description"))
 
+    # 出版者を追加し、ルートデータセットの publisher から参照する
+    add_publishers(crate, entry.get("jpcoar_publisher"), entry.get("publisher"))
+
     # JPCOARスキーマのXMLファイルを追加
     with tempfile.TemporaryDirectory() as tempdir:
         with open(f"{tempdir}/jpcoar20.xml", "w", encoding="utf-8") as xml_file:
@@ -154,3 +157,44 @@ def add_descriptions(crate, descriptions):
         crate.root_dataset.append_to("abstract", text, compact=True)
     for text in dict.fromkeys(others or abstracts):
         crate.root_dataset.append_to("description", text, compact=True)
+
+
+def unique_texts(values):
+    """前後の空白を除き、空の値と重複を除いた文字列の一覧"""
+    texts = (str(value or "").strip() for value in values)
+    return list(dict.fromkeys(text for text in texts if text))
+
+
+def add_organization(crate, names):
+    """組織を Organization としてRO-Crateに追加し、ルートデータセットの publisher から参照する
+
+    最初の名前を name とし、2つ目以降の名前（ほかの言語の名前など）を alternateName とする
+    """
+    properties = {"@type": "Organization", "name": names[0]}
+    if len(names) > 1:
+        properties["alternateName"] = names[1:]
+    organization = ContextEntity(crate, properties=properties)
+    crate.add(organization)
+    link_from_root(crate, "publisher", organization)
+
+
+def add_publishers(crate, jpcoar_publishers, publishers):
+    """出版者を Organization としてRO-Crateに追加し、ルートデータセットの publisher から参照する
+
+    - 出版者情報（jpcoar_publisher）: 出版者ごとに1つの Organization とする
+    - 出版者（publisher）: 言語ごとの名前が同じ出版者かどうかわからないため、
+      名前ごとに1つの Organization とする。出版者情報と同じ名前は除く
+    """
+    used_names = set()
+    for data in jpcoar_publishers or []:
+        names = unique_texts(
+            name.get("publisher_name") for name in data.get("publisher_name") or []
+        )
+        if names:
+            add_organization(crate, names)
+            used_names.update(names)
+
+    for name in unique_texts(data.get("publisher") for data in publishers or []):
+        if name not in used_names:
+            add_organization(crate, [name])
+            used_names.add(name)

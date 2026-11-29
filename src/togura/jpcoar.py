@@ -841,11 +841,16 @@ def add_contributor(entry, root):
 
 
 def add_jpcoar_publisher(entry, root):
+    """出版者情報をメタデータに追加する
+
+    出版者名・出版者注記・出版地・出版地（国名コード）はいずれも任意の項目のため、
+    記述されていない項目は出力しない
+    """
     for d in entry["jpcoar_publisher"]:
         jpcoar_publisher = ET.SubElement(root, ET.QName(ns["jpcoar"], "publisher"))
         # 出版者名
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.1
-        for d_name in d["publisher_name"]:
+        for d_name in d.get("publisher_name") or []:
             jpcoar_publisher_name = ET.SubElement(
                 jpcoar_publisher, ET.QName(ns["jpcoar"], "publisherName")
             )
@@ -855,7 +860,7 @@ def add_jpcoar_publisher(entry, root):
 
         # 出版者注記
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.2
-        for d_description in d["publisher_description"]:
+        for d_description in d.get("publisher_description") or []:
             jpcoar_publisher_description = ET.SubElement(
                 jpcoar_publisher, ET.QName(ns["jpcoar"], "publisherDescription")
             )
@@ -865,7 +870,7 @@ def add_jpcoar_publisher(entry, root):
 
         # 出版地
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.3
-        for d_location in d["location"]:
+        for d_location in d.get("location") or []:
             jpcoar_publisher_location = ET.SubElement(
                 jpcoar_publisher, ET.QName(ns["dcndl"], "location")
             )
@@ -875,7 +880,7 @@ def add_jpcoar_publisher(entry, root):
 
         # 出版地（国名コード）
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.4
-        for d_place in d["publication_place"]:
+        for d_place in d.get("publication_place") or []:
             jpcoar_publisher_place = ET.SubElement(
                 jpcoar_publisher, ET.QName(ns["dcndl"], "publicationPlace")
             )
