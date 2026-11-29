@@ -157,6 +157,19 @@ def check_entry_ids(paths: list[Path]) -> None:
             raise typer.Exit(code=1)
 
 
+def warn_leading_zero_dirs(paths: list[Path]) -> None:
+    """名前が0で始まる資料のフォルダがあれば警告を表示する
+
+    登録番号はURLなどに文字列のまま使われるため、01 と 1 は別の資料として扱われる
+    """
+    for path in paths:
+        if path.is_dir() and path.name.startswith("0"):
+            typer.echo(
+                f"警告: フォルダ {path.name} の名前が0で始まっています。登録番号は0で始めないでください。",
+                err=True,
+            )
+
+
 @app.command()
 def generate():
     """
@@ -171,6 +184,7 @@ def generate():
     paths = sorted(data_dir.glob("*"))
     # 出力を始める前に、すべての資料の登録番号を確認する
     check_entry_ids(paths)
+    warn_leading_zero_dirs(paths)
 
     for path in paths:
         yaml_path = path / "jpcoar20.yaml"
