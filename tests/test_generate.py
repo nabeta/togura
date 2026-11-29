@@ -189,3 +189,60 @@ def test_generate_ignores_hidden_entries(project):
     assert result.exit_code == 0, result.output
     assert FILE_ERROR not in result.output
     assert (project / "public" / "1" / "jpcoar20.xml").is_file()
+
+
+# --- 出力前の確認 ---
+
+
+def test_generate_without_config(project):
+    """config.yaml がなければ、setup コマンドの実行を促して終了する"""
+    (project / "config.yaml").unlink()
+    add_work(project, "1_bulletin")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert (
+        "エラー: 設定ファイル config.yaml がありません。uv run togura setup コマンドを実行してください。"
+        in result.output
+    )
+    assert not (project / "public" / "1").exists()
+
+
+def test_generate_without_work_dir(project):
+    """work フォルダがなければ、エラーを表示して終了する"""
+    shutil.rmtree(project / "work")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert f"エラー: フォルダ {project / 'work'} がありません。" in result.output
+
+
+def test_generate_without_yaml(project):
+    """jpcoar20.yaml のない資料のフォルダがあれば、出力の前にエラーにする"""
+    add_work(project, "1_bulletin")
+    (project / "work" / "2_empty").mkdir()
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert "エラー: 資料のフォルダ 2_empty に jpcoar20.yaml がありません。" in (
+        result.output
+    )
+    # 1件目の資料も出力しない
+    assert not (project / "public" / "1").exists()
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ("title: [\n", "メタデータのYAMLの書式が正しくありません。"),
+        ("", "メタデータが空、または正しくありません。"),
+        ("- title\n", "メタデータが空、または正しくありません。"),
+    ],
+)
+def test_generate_invalid_yaml(project, content, message):
+    """書式が正しくない、または空の jpcoar20.yaml があれば、出力の前にエラーにする"""
+    add_work(project, "1_bulletin")
+    work = add_work(project, "2_bulletin")
+    (work / "jpcoar20.yaml").write_text(content, encoding="utf-8")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert f"エラー: {message}" in result.output
+    assert str(work / "jpcoar20.yaml") in result.output
+    assert not (project / "public" / "1").exists()
