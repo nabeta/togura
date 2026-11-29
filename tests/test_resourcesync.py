@@ -12,7 +12,7 @@ from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from togura import resourcesync
-from togura.cli import app
+from togura.cli import app, create_project_files
 
 runner = CliRunner()
 BASE_URL = "https://togura.example.jp"
@@ -167,7 +167,7 @@ def test_output_dirs(dirs, tmp_path, monkeypatch):
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    assert runner.invoke(app, ["init"]).exit_code == 0
+    create_project_files(tmp_path)
     with open(tmp_path / "config.yaml", "w", encoding="utf-8") as f:
         YAML().dump(
             {
