@@ -79,6 +79,7 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
         - Webサーバによる公開を行わず、自分のパソコンだけで動作を試す場合には、入力は不要です。
     - メールアドレス: 機関リポジトリの連絡担当者のメールアドレスです。空欄でもかまいません。
     - OpenAlexのAPIキー: [OpenAlex](https://openalex.org/)のWebAPIを用いてメタデータを検索する際に使用するAPIキーです。OpenAlexからのメタデータの取得を行わない場合は、空欄でかまいません。
+    - CiNii ResearchのAPIキー: [CiNii Research](https://cir.nii.ac.jp/)からメタデータを取得する際に使用するアプリケーションID（`appid`）です。CiNii Researchからのメタデータの取得を行わない場合は、空欄でかまいません。
     - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/member_type.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
 
     名称などを変更したい場合は、再度同じコマンドを実行してください。
@@ -178,7 +179,8 @@ uv run togura work-file import works.xlsx
 以下の行は、メタデータファイルを作成せずにスキップします。
 
 - `id`列に登録番号を記入していない行、または登録番号が半角の数字でない行
-- `url`列がDOIでない行（CiNii ResearchのURLなど）。メタデータはOpenAlexから取得するため、DOIのある論文のみが対象です
+- `url`列がDOIでもCiNii ResearchのURLでもない行。メタデータは、DOIの場合はOpenAlexから、CiNii ResearchのURL（`https://cir.nii.ac.jp/crid/…`、`https://ci.nii.ac.jp/naid/…`）の場合はCiNii Researchから取得します
+- CiNii Researchがアクセスを制限しているなど、CiNii Researchからメタデータを取得できない行
 - `work`フォルダに同じ登録番号の資料のフォルダがすでにある行。作成済みのメタデータファイルは上書きしません
 - OpenAlexに書誌情報がない行
 

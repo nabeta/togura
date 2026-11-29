@@ -35,11 +35,13 @@ def fake_get(responses):
     """URLに対応するレスポンスを返す requests.get の代わり"""
     calls = []
 
-    def get(url, timeout=None):
+    def get(url, params=None, timeout=None):
         calls.append((url, timeout))
+        get.params.append(params)
         return responses[url]
 
     get.calls = calls
+    get.params = []
     return get
 
 
@@ -335,3 +337,27 @@ def test_create_by_author_id_missing_file(project):
     )
     assert result.exit_code == 2
     assert "missing.xlsx" in result.output
+
+
+def test_fetch_cinii_work_api_key(tmp_path, monkeypatch):
+    """config.yaml の cinii_api_key を appid として送信する"""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text(
+        "base_url: https://togura.example.jp\ncinii_api_key: secret-key\n",
+        encoding="utf-8",
+    )
+    url = "https://ci.nii.ac.jp/naid/110000001"
+    get = fake_get({f"{url}.json": FakeResponse({"dc:title": [{"@value": "論文C"}]})})
+    monkeypatch.setattr(importer.requests, "get", get)
+    importer.fetch_work(url)
+    assert get.params == [{"appid": "secret-key"}]
+
+
+def test_fetch_cinii_work_without_api_key(monkeypatch, tmp_path):
+    """APIキーがなければ appid は付けない（config.yaml がない場合も）"""
+    monkeypatch.chdir(tmp_path)
+    url = "https://ci.nii.ac.jp/naid/110000001"
+    get = fake_get({f"{url}.json": FakeResponse({"dc:title": [{"@value": "論文C"}]})})
+    monkeypatch.setattr(importer.requests, "get", get)
+    importer.fetch_work(url)
+    assert get.params == [None]
