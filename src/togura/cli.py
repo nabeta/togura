@@ -241,7 +241,16 @@ def generate_entry_files(path: Path, entry: dict, output_dir: Path, base_url: st
 
 
 @app.command()
-def generate():
+def generate(
+    date_from: Annotated[
+        datetime | None,
+        typer.Option(
+            "--date-from",
+            formats=["%Y-%m-%d"],
+            help="ResourceSyncの変更リスト（changelist.xml）に含める変更の開始日（YYYY-MM-DD）",
+        ),
+    ] = None,
+):
     """
     HTMLファイルとメタデータファイルを出力します。
     """
@@ -271,7 +280,14 @@ def generate():
         generate_entry_files(path, entry, output_dir, base_url)
 
     html.generate(data_dir, output_dir, base_url)
-    resourcesync.generate(output_dir, trash_dir, base_url)
+    # 開始日は実行しているパソコンのタイムゾーンの0時とする
+    resourcesync.generate(
+        output_dir,
+        trash_dir,
+        base_url,
+        data_dir=data_dir,
+        date_from=date_from.astimezone() if date_from else None,
+    )
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
 
