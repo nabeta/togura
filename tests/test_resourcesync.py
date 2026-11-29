@@ -2,6 +2,7 @@
 
 import datetime
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -19,6 +20,11 @@ SAMPLE_YAML = (
     Path(__file__).resolve().parent.parent
     / "src/togura/samples/01_departmental_bulletin_paper_oa/jpcoar20.yaml"
 )
+
+
+def strip_ansi(text):
+    """文字の色などの制御文字（ANSIエスケープシーケンス）を除く"""
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 
 def utc(*args):
@@ -205,4 +211,5 @@ def test_generate_without_date_from(project):
 def test_generate_invalid_date_from(project, value):
     result = runner.invoke(app, ["generate", "--date-from", value])
     assert result.exit_code == 2
-    assert "--date-from" in result.output
+    # GitHub Actionsなどではエラーメッセージに色の制御文字が含まれるため、除いて確認する
+    assert "--date-from" in strip_ansi(result.output)
