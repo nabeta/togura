@@ -458,10 +458,15 @@ def test_index(env, sample_entries):
 
 
 def test_index_entry_dates(env):
+    """資料の日付（datacite:date）を表示し、ファイルの日付は表示しない"""
     entry = minimal_entry(
         creator=[
             {"creator_name": []},
             {"creator_name": [{"lang": "ja", "name": "著者"}]},
+        ],
+        date=[
+            {"date_type": "Issued", "date": "2015-10-01"},
+            {"date_type": "Available", "date": "2016-04-01"},
         ],
         file=[{"date": [{"date_type": "Available", "date": "2025-04-01"}]}],
     )
@@ -469,7 +474,32 @@ def test_index_entry_dates(env):
         entries=[entry], total_pages=1, site_name=SITE_NAME
     )
     [item] = parse(source).iter("li")
-    assert item.text() == "99 [article] 著者 . 最小のタイトル Available: 2025-04-01"
+    assert item.text() == (
+        "99 [article] 著者 . 最小のタイトル Issued: 2015-10-01 Available: 2016-04-01"
+    )
+
+
+def test_index_entry_without_date(env):
+    """日付がなければ日付を表示しない"""
+    entry = minimal_entry(
+        file=[{"date": [{"date_type": "Available", "date": "2025-04-01"}]}],
+    )
+    source = env.get_template("index_page.j2").render(
+        entries=[entry], page=1, per_page=100, site_name=SITE_NAME
+    )
+    [item] = parse(source).iter("li")
+    assert item.text() == "99 [article] . 最小のタイトル"
+
+
+def test_index_sample_dates(env, sample_entries):
+    """サンプルの資料の日付が一覧に表示される"""
+    source = env.get_template("index.j2").render(
+        entries=sample_entries, total_pages=1, site_name=SITE_NAME
+    )
+    items = list(parse(source).iter("li"))
+    for entry, item in zip(sample_entries, items, strict=True):
+        for date in entry.get("date") or []:
+            assert f"{date['date_type']}: {date['date']}" in item.text()
 
 
 @pytest.mark.parametrize(

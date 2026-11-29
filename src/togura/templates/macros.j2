@@ -24,11 +24,10 @@
           {{ entry.title[0].title }}
         </a>
 
-        {% for file in entry.file %}
-          {% for date in file.date %}
-            {{ date.date_type }}:
-            {{ date.date }}
-          {% endfor %}
+        {# 資料の日付（datacite:date） #}
+        {% for date in entry.date or [] %}
+          {{ date.date_type }}:
+          {{ date.date }}
         {% endfor %}
       </li>
     {% endfor %}
