@@ -1,3 +1,5 @@
+import datetime
+import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -83,12 +85,12 @@ JALC_SCHEMAS = {
 
 
 # JaLC XMLが出力されるサンプル（ID登録があり、資源タイプがJaLCのコンテンツ種別に対応するもの）
-# 12_digital_archive はID登録があるが、資源タイプ book に対応する種別がないため出力されない
 JALC_SAMPLES = [
     "01_departmental_bulletin_paper_oa",
     "05_doctoral_thesis_oa",
     "06_doctoral_thesis_published",
     "07_dataset",
+    "12_digital_archive",
 ]
 
 
@@ -230,8 +232,109 @@ def test_generate_unsupported_type(project):
     """JaLCのコンテンツ種別に対応しない資源タイプは出力しない"""
     entry = load_sample("12_digital_archive")
     assert entry["identifier_registration"]
-    assert entry["type"] == "book"
+    entry["type"] = "image"
     assert not generate_jalc(project, entry).exists()
+
+
+def test_generate_digital_archive(project):
+    """デジタルアーカイブの図書を書籍（book_classification 01）として出力する"""
+    xml_path = generate_jalc(project, load_sample("12_digital_archive"))
+    root = ET.parse(xml_path).getroot()
+    assert root.findtext("head/content_classification") == "02"
+    content = root.find("body/content")
+    assert content.findtext("doi") == "10.20730/200017323"
+    assert content.findtext("book_classification") == "01"
+    assert content.findtext("title_list/titles/title") == "和訓栞"
+    # 日付の範囲（1777/1830）は開始年を発行年とし、月・日は出力しない
+    assert [(e.tag, e.text) for e in content.find("publication_date")] == [
+        ("year", "1777")
+    ]
+    # 出版者（publisher）がないため、出版者情報の最初の出版者名を使用する
+    assert content.findtext("publisher/publisher_name") == "須原屋, 茂兵衞"
+    validate_with_schema_if_available(xml_path)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2021-12-18", (2021, 12, 18)),
+        ("2021-12", (2021, 12, None)),
+        ("2021", (2021, None, None)),
+        (2021, (2021, None, None)),
+        ("1777/1830", (1777, None, None)),
+        ("2021-04-01/2022-03-31", (2021, 4, 1)),
+        (datetime.date(2021, 12, 18), (2021, 12, 18)),
+        (datetime.datetime(2021, 12, 18, 10, 0), (2021, 12, 18)),
+        ("2021-02-30", (None, None, None)),
+        ("安永6", (None, None, None)),
+    ],
+)
+def test_parse_date(value, expected):
+    assert jalc.parse_date(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("date", "expected"),
+    [
+        ("2015-10-01", [("year", "2015"), ("month", "10"), ("day", "01")]),
+        ("2015-10", [("year", "2015"), ("month", "10")]),
+        ("2015", [("year", "2015")]),
+    ],
+)
+def test_generate_publication_date(project, date, expected):
+    """発行日の月・日は、わかる場合のみ出力する"""
+    entry = load_sample("05_doctoral_thesis_oa")
+    entry["date"] = [{"date": date, "date_type": "Issued"}]
+    xml_path = generate_jalc(project, entry)
+    publication_date = ET.parse(xml_path).find("body/content/publication_date")
+    assert [(e.tag, e.text) for e in publication_date] == expected
+    validate_with_schema_if_available(xml_path)
+
+
+def test_generate_article_partial_date(project):
+    """論文の date（YYYYMMDD）は、年月日がすべてわかる場合のみ出力する"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["date"] = [{"date": "2015-10", "date_type": "Issued"}]
+    xml_path = generate_jalc(project, entry)
+    content = ET.parse(xml_path).find("body/content")
+    assert [e.tag for e in content.find("publication_date")] == ["year", "month"]
+    assert content.find("date") is None
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        # 出版者を優先する
+        (
+            {
+                "publisher": [{"publisher": "鳥座出版", "lang": "ja"}],
+                "jpcoar_publisher": [
+                    {"publisher_name": [{"publisher_name": "須原屋", "lang": "ja"}]}
+                ],
+            },
+            "鳥座出版",
+        ),
+        (
+            {
+                "jpcoar_publisher": [
+                    {"publisher_name": [{"publisher_name": "須原屋", "lang": "ja"}]}
+                ]
+            },
+            "須原屋",
+        ),
+        # どちらもなければ、設定ファイルの組織名
+        ({}, "鳥座大学"),
+    ],
+)
+def test_generate_publisher_name(project, fields, expected):
+    entry = load_sample("12_digital_archive")
+    entry.pop("publisher", None)
+    entry.pop("jpcoar_publisher", None)
+    entry.update(fields)
+    xml_path = generate_jalc(project, entry)
+    assert ET.parse(xml_path).findtext("body/content/publisher/publisher_name") == (
+        expected
+    )
 
 
 # --- 寄与者 ---
@@ -565,16 +668,17 @@ def test_generate_keyword_list_items(project):
 
 
 def test_generate_learning_material_keyword_list(project):
-    """教材の主題も keyword_list に出力される
-
-    教材のXMLは巻号・ページを出力し出版者を出力しないため、
-    現在は e-learning.xsd に適合しない。ここではスキーマで検証しない
-    """
+    """教材の主題も keyword_list に出力される"""
     entry = load_sample("01_departmental_bulletin_paper_oa")
     entry["type"] = "learning material"
     xml_path = generate_jalc(project, entry)
     assert ET.parse(xml_path).findtext("head/content_classification") == "04"
     assert [e.text for e in keywords_of(xml_path)] == ["情報爆発", "データマイニング"]
+    # 教材には巻号・ページを出力せず、出版者を出力する
+    content = ET.parse(xml_path).find("body/content")
+    assert content.find("volume") is None
+    assert content.findtext("publisher/publisher_name") == "東京大学大学院情報学環"
+    validate_with_schema_if_available(xml_path)
 
 
 @pytest.mark.parametrize("subject", [None, []])
@@ -916,3 +1020,164 @@ def test_generate_too_long_abstract_without_doi(project):
     entry = article_with_abstract("あ" * 4001)
     del entry["identifier_registration"]
     assert not generate_jalc(project, entry).exists()
+
+
+# --- 関連情報 ---
+
+
+def relation(identifier, identifier_type, relation_type="isPartOf"):
+    related_identifier = {"identifier": identifier}
+    if identifier_type:
+        related_identifier["identifier_type"] = identifier_type
+    return {"relation_type": relation_type, "related_identifier": related_identifier}
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        # 研究データ以外は DOI・ISBN・URL のみ
+        (
+            "12_digital_archive",
+            [
+                ("DOI", "10.5555/a"),
+                ("ISBN", "9784000000000"),
+                ("URL", "https://example.com/a"),
+            ],
+        ),
+        # 研究データは HDL を Handle、PISSN を ISSN として出力する
+        (
+            "07_dataset",
+            [
+                ("DOI", "10.5555/a"),
+                ("ISBN", "9784000000000"),
+                ("URL", "https://example.com/a"),
+                ("Handle", "2115/64495"),
+                ("ISSN", "1234-5678"),
+            ],
+        ),
+    ],
+)
+def test_generate_relation_list(project, name, expected):
+    """関連識別子のタイプをJaLCの type に変換し、使用できないタイプは出力しない"""
+    entry = load_sample(name)
+    entry["relation"] = [
+        relation("10.5555/a", "DOI"),
+        relation("9784000000000", "ISBN"),
+        relation("https://example.com/a", "URI"),
+        relation("2115/64495", "HDL"),
+        relation("1234-5678", "PISSN"),
+        relation("AA12345678", "NCID"),
+        # タイプのない関連識別子は出力しない
+        relation("https://example.com/b", None),
+    ]
+    xml_path = generate_jalc(project, entry)
+    related = ET.parse(xml_path).findall("body/content/relation_list/related_content")
+    assert [(e.get("type"), e.text) for e in related] == expected
+    assert {e.get("relation") for e in related} == {"isPartOf"}
+    validate_with_schema_if_available(xml_path)
+
+
+def test_generate_without_relation_list(project):
+    """出力できる関連情報がなければ relation_list を出力しない"""
+    entry = load_sample("12_digital_archive")
+    entry["relation"] = [relation("AA12345678", "NCID")]
+    xml_path = generate_jalc(project, entry)
+    assert ET.parse(xml_path).find("body/content/relation_list") is None
+    validate_with_schema_if_available(xml_path)
+
+
+# --- 資源タイプとJaLCのコンテンツ分類・書籍分類 ---
+
+
+@pytest.mark.parametrize(
+    ("resource_type", "expected"),
+    [
+        ("journal article", ("01", "article", None)),
+        ("departmental bulletin paper", ("01", "article", None)),
+        ("book", ("02", None, "01")),
+        ("report", ("02", None, "02")),
+        ("research report", ("02", None, "02")),
+        ("technical report", ("02", None, "02")),
+        ("policy report", ("02", None, "02")),
+        ("working paper", ("02", None, "02")),
+        ("data management plan", ("02", None, "02")),
+        ("doctoral thesis", ("02", None, "03")),
+        ("conference output", ("02", None, "04")),
+        ("conference presentation", ("02", None, "04")),
+        ("conference poster", ("02", None, "04")),
+        ("dataset", ("03", None, None)),
+        ("learning material", ("04", None, None)),
+        ("conference proceedings", None),
+        ("image", None),
+    ],
+)
+def test_jalc_classification(resource_type, expected):
+    assert jalc.jalc_classification({"type": resource_type}) == expected
+
+
+def test_jalc_classification_conference_paper():
+    """会議発表論文は、収録物識別子があれば論文、なければ書籍分類の会議発表論文とする"""
+    entry = {"type": "conference paper"}
+    assert jalc.jalc_classification(entry) == ("02", None, "04")
+    entry["source_identifier"] = [
+        {"identifier_type": "PISSN", "identifier": "0917-1436"}
+    ]
+    assert jalc.jalc_classification(entry) == ("01", "article", None)
+
+
+def test_book_classification_types_are_valid():
+    """書籍分類の変換表の資源タイプは、すべてToguraのスキーマで使用できる"""
+    schema = json.loads(
+        (Path(__file__).parent / "../src/togura/schema/jpcoar.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    resource_types = set(schema["properties"]["type"]["enum"])
+    assert set(jalc.BOOK_CLASSIFICATIONS) <= resource_types
+    assert set(jalc.BOOK_CLASSIFICATIONS.values()) <= {"01", "02", "03", "04", "05"}
+
+
+@pytest.mark.parametrize(
+    ("resource_type", "book_classification"),
+    [
+        ("report", "02"),
+        ("technical report", "02"),
+        ("conference presentation", "04"),
+        ("conference poster", "04"),
+    ],
+)
+def test_generate_report_and_conference(project, resource_type, book_classification):
+    """報告書・会議発表論文を、書籍・報告書として出力する"""
+    entry = load_sample("12_digital_archive")
+    entry["type"] = resource_type
+    xml_path = generate_jalc(project, entry)
+    root = ET.parse(xml_path).getroot()
+    assert root.findtext("head/content_classification") == "02"
+    assert root.findtext("body/content/book_classification") == book_classification
+    validate_with_schema_if_available(xml_path)
+
+
+def test_generate_conference_paper_without_journal(project):
+    """雑誌に収録されていない会議発表論文は、書籍分類の会議発表論文として出力する"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["type"] = "conference paper"
+    del entry["source_identifier"]
+    xml_path = generate_jalc(project, entry)
+    root = ET.parse(xml_path).getroot()
+    assert root.findtext("head/content_classification") == "02"
+    assert root.findtext("body/content/book_classification") == "04"
+    # 書籍には論文の date と journal_id_list は出力しない
+    assert root.find("body/content/date") is None
+    assert root.find("body/content/journal_id_list") is None
+    validate_with_schema_if_available(xml_path)
+
+
+def test_generate_conference_paper_in_journal(project):
+    """雑誌に収録された会議発表論文は、これまでどおり論文として出力する"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["type"] = "conference paper"
+    xml_path = generate_jalc(project, entry)
+    root = ET.parse(xml_path).getroot()
+    assert root.findtext("head/content_classification") == "01"
+    assert root.find("body/content").get("classification") == "article"
+    validate_with_schema_if_available(xml_path)
