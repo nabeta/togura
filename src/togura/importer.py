@@ -241,11 +241,57 @@ def fetch_cinii_work(url):
     return work_row(url, publication_year=publication_year, title=title)
 
 
+# OpenAlexの資料のタイプと、JPCOARの資源タイプの対応
+# https://docs.openalex.org/api-entities/works/work-object#type
+OPENALEX_RESOURCE_TYPES = {
+    "article": "journal article",
+    "book": "book",
+    "book-chapter": "book part",
+    "dataset": "dataset",
+    # 学位の種類はOpenAlexの書誌情報からはわからない
+    "dissertation": "thesis",
+    "editorial": "editorial",
+    "peer-review": "peer review",
+    # JPCOARの資源タイプにはプレプリントがない
+    "preprint": "article",
+    "report": "report",
+    "review": "review article",
+    # 以下はJPCOARの資源タイプに対応するものがない
+    "erratum": "other",
+    "grant": "other",
+    "letter": "other",
+    "libguides": "other",
+    "other": "other",
+    "paratext": "other",
+    "reference-entry": "other",
+    "retraction": "other",
+    "standard": "other",
+    "supplementary-materials": "other",
+}
+
+
+def openalex_resource_type(work):
+    """OpenAlexの資料のタイプを、JPCOARの資源タイプに変換する"""
+    openalex_type = work.get("type")
+    if openalex_type not in OPENALEX_RESOURCE_TYPES:
+        logger.warning(
+            f"{work.get('doi')}のタイプ {openalex_type} に対応する資源タイプがないため、other としました"
+        )
+        return "other"
+
+    # 会議録に収録された論文は会議発表論文とする
+    source = (work.get("primary_location") or {}).get("source") or {}
+    if openalex_type == "article" and source.get("type") == "conference":
+        return "conference paper"
+
+    return OPENALEX_RESOURCE_TYPES[openalex_type]
+
+
 def generate_entry(work):
     """OpenAlexの書誌情報から jpcoar20.yaml の内容を作成する"""
     entry = {
         "title": [{"title": work["title"]}] if work.get("title") else [],
-        "type": work.get("type"),
+        "type": openalex_resource_type(work),
         "identifier": [work["doi"]] if work.get("doi") else [],
     }
 
