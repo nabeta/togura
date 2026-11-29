@@ -1,8 +1,10 @@
 import glob
+import json
 import os
 import xml.etree.ElementTree as ET
 
 import pytest
+import xmlschema
 from ruamel.yaml import YAML
 
 from togura import jpcoar
@@ -95,3 +97,73 @@ def test_generate_rights_holder():
     assert [
         e.text for e in rights_holders[1].findall("jpcoar:rightsHolderName", ns)
     ] == ["鳥座大学"]
+
+
+SCHEMA_DIR = f"{os.path.dirname(__file__)}/../src/togura/schema"
+JPCOAR_XSD = f"{os.path.dirname(__file__)}/jpcoar/schema/2.0/jpcoar_scm.xsd"
+
+
+def test_schema_yaml_and_json_are_in_sync():
+    """jpcoar.yaml と jpcoar.json の内容が一致する"""
+    with open(f"{SCHEMA_DIR}/jpcoar.yaml", encoding="utf-8") as f:
+        schema_yaml = YAML(typ="safe").load(f)
+    with open(f"{SCHEMA_DIR}/jpcoar.json", encoding="utf-8") as f:
+        schema_json = json.load(f)
+    assert schema_yaml == schema_json
+
+
+def test_schema_rights_holder():
+    """権利者情報の定義が jpcoar.py で読み込むキーと一致する"""
+    with open(f"{SCHEMA_DIR}/jpcoar.json", encoding="utf-8") as f:
+        rights_holder = json.load(f)["properties"]["rights_holder"]["items"]
+    assert "required" not in rights_holder
+    properties = rights_holder["properties"]
+    assert set(properties) == {"name_identifier", "rights_holder_name"}
+
+    name_identifier = properties["name_identifier"]["items"]
+    assert set(name_identifier["properties"]) == {"identifier", "identifier_scheme"}
+    # nameIdentifierScheme はXSDスキーマで必須
+    assert set(name_identifier["required"]) == {"identifier", "identifier_scheme"}
+    assert name_identifier["properties"]["identifier_scheme"]["enum"] == [
+        "e-Rad_Researcher",
+        "NRID",
+        "ORCID",
+        "ISNI",
+        "VIAF",
+        "AID",
+        "kakenhi",
+        "Ringgold",
+        "GRID",
+        "ROR",
+    ]
+
+    rights_holder_name = properties["rights_holder_name"]["items"]
+    assert set(rights_holder_name["properties"]) == {"name", "lang"}
+    assert rights_holder_name["required"] == ["name"]
+
+
+# JPCOARスキーマのXSDはリポジトリに含めていないため、tests/jpcoar に置いた場合のみ検証する
+@pytest.mark.skipif(
+    not os.path.isfile(JPCOAR_XSD),
+    reason="JPCOARスキーマのXSDが tests/jpcoar/schema/2.0 にありません",
+)
+def test_generate_rights_holder_valid_against_xsd():
+    """権利者情報を出力したXMLがJPCOARスキーマのXSDに適合する"""
+    path = f"{os.path.dirname(__file__)}/../src/togura/samples/01_departmental_bulletin_paper_oa/jpcoar20.yaml"
+    with open(path, encoding="utf-8") as f:
+        entry = YAML().load(f)
+    entry["id"] = 1
+    entry["rights_holder"] = [
+        {
+            "name_identifier": [
+                {"identifier_scheme": "ROR", "identifier": "https://ror.org/057zh3y96"}
+            ],
+            "rights_holder_name": [
+                {"name": "東京大学", "lang": "ja"},
+                {"name": "The University of Tokyo", "lang": "en"},
+            ],
+        },
+        {"rights_holder_name": [{"name": "鳥座大学", "lang": "ja"}]},
+    ]
+    root = jpcoar.generate(entry, "https://togura.example.jp")
+    xmlschema.XMLSchema(JPCOAR_XSD).validate(ET.tostring(root, encoding="unicode"))

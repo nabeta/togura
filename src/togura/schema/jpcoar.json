@@ -361,31 +361,57 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "name_identifier"
-        ],
         "properties": {
           "name_identifier": {
-            "type": "string",
-            "enum": [
-              "e-Rad_Researcher",
-              "NRID",
-              "ORCID",
-              "ISNI",
-              "VIAF",
-              "AID",
-              "kakenhi",
-              "Ringgold",
-              "GRID",
-              "ROR"
-            ]
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "identifier",
+                "identifier_scheme"
+              ],
+              "properties": {
+                "identifier": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "identifier_scheme": {
+                  "type": "string",
+                  "enum": [
+                    "e-Rad_Researcher",
+                    "NRID",
+                    "ORCID",
+                    "ISNI",
+                    "VIAF",
+                    "AID",
+                    "kakenhi",
+                    "Ringgold",
+                    "GRID",
+                    "ROR"
+                  ]
+                }
+              }
+            }
           },
           "rights_holder_name": {
-            "type": "string"
-          },
-          "lang": {
-            "type": "string",
-            "pattern": "^[a-z]{2}(-[A-Za-z]+)?$"
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "lang": {
+                  "type": "string",
+                  "pattern": "^[a-z]{2}(-[A-Za-z]+)?$"
+                }
+              }
+            }
           }
         }
       }

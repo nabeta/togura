@@ -11,16 +11,17 @@ from togura import jpcoar
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLES_DIR = ROOT / "src" / "togura" / "samples"
-XML_DIR = ROOT / "tests" / "samples"
+# JPCOARスキーマのリポジトリのJPCOAR 2.0のサンプルXML
+XML_DIR = ROOT / "tests" / "jpcoar" / "schema" / "2.0" / "samples"
 
 BASE_URL = "https://togura.example.jp"
 ENTRY_ID = 1
 JPCOAR_NS = jpcoar.ns["jpcoar"]
 
-# JPCOARのサンプルXMLはリポジトリに含めていないため、tests/samples に置いた場合のみテストする
+# JPCOARのサンプルXMLはリポジトリに含めていないため、tests/jpcoar に置いた場合のみテストする
 pytestmark = pytest.mark.skipif(
     not (XML_DIR / "01_departmental_bulletin_paper_oa.xml").is_file(),
-    reason="JPCOARのサンプルXMLが tests/samples にありません",
+    reason="JPCOARのサンプルXMLが tests/jpcoar/schema/2.0/samples にありません",
 )
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 
