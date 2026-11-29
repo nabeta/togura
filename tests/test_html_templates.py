@@ -730,3 +730,24 @@ def test_show_catalog(env):
     assert "https://kokusho.nijl.ac.jp/page/usage.html" in hrefs
     assert "国書データベース" in dd.text()
     assert "open access" in dd.text()
+
+
+@pytest.mark.parametrize(
+    ("template", "params"),
+    [
+        ("index.j2", {"total_pages": 1}),
+        ("index_page.j2", {"page": 1, "per_page": 100}),
+    ],
+)
+def test_index_title_link_has_no_surrounding_space(
+    env, sample_entries, template, params
+):
+    """一覧ページのリンクの先頭と末尾に空白が入らない"""
+    source = env.get_template(template).render(
+        entries=sample_entries, site_name=SITE_NAME, **params
+    )
+    for entry in sample_entries:
+        assert (
+            f'<a href="{entry["id"]}/ro-crate-preview.html">{entry["id"]}\n' in source
+        )
+        assert f"{entry['title'][0]['title']}</a>" in source
