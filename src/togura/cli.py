@@ -8,12 +8,12 @@ from enum import Enum
 from importlib import metadata
 from logging import DEBUG, getLogger
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import pwinput
 import typer
 import xmlschema
-from ruamel.yaml import YAML
+from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
 from togura import html, importer, jalc, jpcoar, resourcesync, ro_crate
@@ -188,6 +188,58 @@ def warn_leading_zero_dirs(paths: list[Path]) -> None:
             )
 
 
+def exit_with_error(message: str, path: Path | None = None) -> NoReturn:
+    """エラーを表示して、終了コード1で終了する"""
+    typer.echo(f"エラー: {message}", err=True)
+    if path is not None:
+        typer.echo(path, err=True)
+    raise typer.Exit(code=1)
+
+
+def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
+    """資料のフォルダの jpcoar20.yaml をすべて読み込む
+
+    ファイルがない、YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する
+    """
+    yaml = YAML()
+    entries = []
+    for path in paths:
+        yaml_path = path / "jpcoar20.yaml"
+        if not yaml_path.is_file():
+            exit_with_error(
+                f"資料のフォルダ {path.name} に jpcoar20.yaml がありません。", path
+            )
+        try:
+            with open(yaml_path, encoding="utf-8") as file:
+                entry = yaml.load(file)
+        except YAMLError as e:
+            typer.echo(e, err=True)
+            exit_with_error("メタデータのYAMLの書式が正しくありません。", yaml_path)
+        if not isinstance(entry, dict):
+            exit_with_error("メタデータが空、または正しくありません。", yaml_path)
+        entry["id"] = entry_id_of(path)
+        entries.append((path, entry))
+    return entries
+
+
+def generate_entry_files(path: Path, entry: dict, output_dir: Path, base_url: str):
+    """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XMLを出力する"""
+    yaml_path = path / "jpcoar20.yaml"
+    try:
+        root = jpcoar.generate(entry, base_url)
+        jpcoar.add_directory_file(path, entry, root, base_url)
+        ro_crate.generate(path, output_dir, root)
+        jalc.generate(path, output_dir, base_url)
+    except KeyError as e:
+        typer.echo(f"以下のメタデータの{e}にエラーがあります。", err=True)
+        typer.echo(yaml_path, err=True)
+        raise typer.Exit(code=1) from e
+    except jalc.JalcError as e:
+        typer.echo(f"エラー: {e}", err=True)
+        typer.echo(yaml_path, err=True)
+        raise typer.Exit(code=1) from e
+
+
 @app.command()
 def generate():
     """
@@ -196,35 +248,27 @@ def generate():
     data_dir = Path.cwd() / "work"
     output_dir = Path.cwd() / "public"
     trash_dir = Path.cwd() / "trash"
+
+    if not (Path.cwd() / "config.yaml").is_file():
+        exit_with_error(
+            "設定ファイル config.yaml がありません。uv run togura setup コマンドを実行してください。"
+        )
+    if not data_dir.is_dir():
+        exit_with_error(
+            f"フォルダ {data_dir} がありません。Toguraのフォルダで実行しているか確認してください。"
+        )
     base_url = Config().base_url
-    yaml = YAML()
 
     # .DS_Store などの隠しファイルは対象外とする（html.generate と同じ）
     paths = sorted(path for path in data_dir.glob("*") if not path.name.startswith("."))
-    # 出力を始める前に、work フォルダの中身とすべての資料の登録番号を確認する
+    # 出力を始める前に、work フォルダの中身、すべての資料の登録番号とメタデータを確認する
     check_work_files(paths)
     check_entry_ids(paths)
     warn_leading_zero_dirs(paths)
+    entries = load_entries(paths)
 
-    for path in paths:
-        yaml_path = path / "jpcoar20.yaml"
-        with open(yaml_path, encoding="utf-8") as file:
-            entry = yaml.load(file)
-        entry["id"] = entry_id_of(path)
-
-        try:
-            root = jpcoar.generate(entry, base_url)
-            jpcoar.add_directory_file(path, entry, root, base_url)
-            ro_crate.generate(path, output_dir, root)
-            jalc.generate(path, output_dir, base_url)
-        except KeyError as e:
-            typer.echo(f"以下のメタデータの{e}にエラーがあります。", err=True)
-            typer.echo(yaml_path, err=True)
-            raise typer.Exit(code=1) from e
-        except jalc.JalcError as e:
-            typer.echo(f"エラー: {e}", err=True)
-            typer.echo(yaml_path, err=True)
-            raise typer.Exit(code=1) from e
+    for path, entry in entries:
+        generate_entry_files(path, entry, output_dir, base_url)
 
     html.generate(data_dir, output_dir, base_url)
     resourcesync.generate(output_dir, trash_dir, base_url)
