@@ -119,6 +119,13 @@ def setup(
     dir_name: Annotated[
         Path, typer.Argument(help="Toguraのフォルダ。省略時は現在のフォルダ")
     ] = Path("."),
+    skip_config: Annotated[
+        bool,
+        typer.Option(
+            "--skip-config",
+            help="設定ファイル（config.yaml）の作成を行わず、フォルダとファイルのみを作成する",
+        ),
+    ] = False,
 ):
     """
     Toguraのフォルダを作成し、初期設定を行います。
@@ -127,6 +134,11 @@ def setup(
     すでにある場合は、設定済みの値を初期値とします。
     """
     create_project_files(dir_name)
+
+    # 設定ファイルの作成を行わない場合は、質問をせずに終了する
+    if skip_config:
+        typer.echo(f"Toguraのフォルダを作成しました: {dir_name}")
+        return
 
     config_path = dir_name / "config.yaml"
     config = load_config_values(config_path)

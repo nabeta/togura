@@ -229,3 +229,37 @@ def test_init_command_is_removed():
     """init コマンドは setup コマンドに統合した"""
     result = runner.invoke(app, ["init"])
     assert result.exit_code == 2
+
+
+# --- --skip-config ---
+
+
+def test_setup_skip_config(tmp_path, monkeypatch):
+    """--skip-config では、質問をせずフォルダとファイルのみを作成する"""
+    monkeypatch.chdir(tmp_path)
+    with patch("togura.cli.pwinput.pwinput") as pwinput:
+        result = runner.invoke(app, ["setup", "--skip-config"])
+    assert result.exit_code == 0, result.output
+    assert_project_files(tmp_path)
+    assert not (tmp_path / "config.yaml").exists()
+    assert pwinput.call_count == 0
+    assert "入力してください" not in result.output
+    assert "Toguraのフォルダを作成しました" in result.output
+
+
+def test_setup_skip_config_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["setup", "repo", "--skip-config"])
+    assert result.exit_code == 0, result.output
+    assert_project_files(tmp_path / "repo")
+    assert not (tmp_path / "repo" / "config.yaml").exists()
+
+
+def test_setup_skip_config_keeps_existing_config(tmp_path, monkeypatch):
+    """--skip-config では、設定済みの設定ファイルを変更しない"""
+    monkeypatch.chdir(tmp_path)
+    run_setup(["例示大学", "", "", "", ""], api_keys=("secret", ""))
+    before = snapshot(tmp_path)
+    result = runner.invoke(app, ["setup", "--skip-config"])
+    assert result.exit_code == 0, result.output
+    assert snapshot(tmp_path) == before
