@@ -16,6 +16,8 @@ logger.setLevel(DEBUG)
 ABSTRACT_MAX_LENGTH = 4000
 DESCRIPTION_MAX_LENGTH = 5000
 RIGHTS_MAX_LENGTH = 2000
+SUBJECT_MAX_LENGTH = 2000
+KEYWORD_MAX_LENGTH = 1000
 
 
 class JalcError(ValueError):
@@ -614,6 +616,7 @@ def add_keyword_list(entry, content, content_classification):
 
     keyword_list = ET.SubElement(content, "keyword_list")
     for i, d in enumerate(subjects):
+        check_length(str(d["subject"]), KEYWORD_MAX_LENGTH, "主題", d.get("lang"))
         keyword = ET.SubElement(keyword_list, "keyword", {"sequence": str(i)})
         if d.get("lang"):
             keyword.set("lang", iso_639_1(d["lang"]))
@@ -635,6 +638,7 @@ def add_subject_list(entry, content, content_classification):
 
     subject_list = ET.SubElement(content, "subject_list")
     for d in subjects:
+        check_length(str(d["subject"]), SUBJECT_MAX_LENGTH, "主題", d.get("lang"))
         subject = ET.SubElement(subject_list, "subject")
         if d.get("lang"):
             subject.set("lang", iso_639_1(d["lang"]))
