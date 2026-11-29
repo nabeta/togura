@@ -1182,3 +1182,118 @@ def test_generate_conference_paper_in_journal(project):
     assert root.findtext("head/content_classification") == "01"
     assert root.find("body/content").get("classification") == "article"
     validate_with_schema_if_available(xml_path)
+
+
+# --- 権利情報・アクセス権 ---
+
+
+def rights_of(xml_path: Path) -> list:
+    return [
+        (e.text, e.get("uri"))
+        for e in ET.parse(xml_path).findall("body/content/rights_list/rights")
+    ]
+
+
+@pytest.mark.parametrize("name", ["01_departmental_bulletin_paper_oa", "07_dataset"])
+def test_generate_rights(project, name):
+    """論文・研究データの権利情報を rights_list、アクセス権を access_rights に出力する"""
+    xml_path = generate_jalc(project, load_sample(name))
+    assert rights_of(xml_path) == [
+        (
+            "Creative Commons Attribution 4.0 International",
+            "https://creativecommons.org/licenses/by/4.0/deed.en",
+        )
+    ]
+    access_rights = ET.parse(xml_path).find("body/content/access_rights")
+    assert access_rights.text == "open access"
+    assert access_rights.attrib == {}
+    validate_with_schema_if_available(xml_path)
+
+
+def test_generate_rights_items(project):
+    """URIのない権利情報、URIのみの権利情報を出力し、同じ内容は1回だけ出力する"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["rights"] = [
+        {"rights": "CC BY 4.0", "rights_uri": "https://example.com/by", "lang": "en"},
+        {"rights": "CC BY 4.0", "rights_uri": "https://example.com/by", "lang": "ja"},
+        {"rights": "本文の二次利用には許諾が必要です", "lang": "ja"},
+        {"rights_uri": "https://creativecommons.org/publicdomain/zero/1.0/"},
+        {"rights": "", "lang": "ja"},
+    ]
+    xml_path = generate_jalc(project, entry)
+    assert rights_of(xml_path) == [
+        ("CC BY 4.0", "https://example.com/by"),
+        ("本文の二次利用には許諾が必要です", None),
+        (
+            "https://creativecommons.org/publicdomain/zero/1.0/",
+            "https://creativecommons.org/publicdomain/zero/1.0/",
+        ),
+    ]
+    validate_with_schema_if_available(xml_path)
+
+
+@pytest.mark.parametrize(
+    ("dates", "expected"),
+    [
+        # 利用可能日を date（YYYYMMDD）とする。複数あれば最も遅い日
+        (
+            [
+                {"date": "2015-10-01", "date_type": "Issued"},
+                {"date": "2016-04-01", "date_type": "Available"},
+                {"date": "2016-03-01", "date_type": "Available"},
+            ],
+            {"date": "20160401"},
+        ),
+        # 年月日がわからない利用可能日は出力しない
+        (
+            [
+                {"date": "2015-10-01", "date_type": "Issued"},
+                {"date": "2016-04", "date_type": "Available"},
+            ],
+            {},
+        ),
+        ([{"date": "2015-10-01", "date_type": "Issued"}], {}),
+    ],
+)
+def test_generate_embargoed_access(project, dates, expected):
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["access_rights"] = "embargoed access"
+    entry["date"] = dates
+    xml_path = generate_jalc(project, entry)
+    access_rights = ET.parse(xml_path).find("body/content/access_rights")
+    assert access_rights.text == "embargoed access"
+    assert access_rights.attrib == expected
+    validate_with_schema_if_available(xml_path)
+
+
+def test_generate_without_rights(project):
+    """権利情報・アクセス権がなければ出力しない"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    del entry["rights"]
+    del entry["access_rights"]
+    xml_path = generate_jalc(project, entry)
+    content = ET.parse(xml_path).find("body/content")
+    assert content.find("rights_list") is None
+    assert content.find("access_rights") is None
+    validate_with_schema_if_available(xml_path)
+
+
+@pytest.mark.parametrize("name", ["05_doctoral_thesis_oa", "12_digital_archive"])
+def test_generate_rights_not_allowed(project, name):
+    """XSDスキーマに rights_list・access_rights がない書籍・学位論文には出力しない"""
+    entry = load_sample(name)
+    entry["rights"] = [{"rights": "CC BY 4.0", "rights_uri": "https://example.com/by"}]
+    entry["access_rights"] = "open access"
+    xml_path = generate_jalc(project, entry)
+    content = ET.parse(xml_path).find("body/content")
+    assert content.find("rights_list") is None
+    assert content.find("access_rights") is None
+    validate_with_schema_if_available(xml_path)
+
+
+def test_generate_rights_too_long(project):
+    """2000文字を超える権利情報はエラーにする"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["rights"] = [{"rights": "あ" * 2001}]
+    with pytest.raises(jalc.JalcError, match="権利情報が2001文字あります"):
+        generate_jalc(project, entry)

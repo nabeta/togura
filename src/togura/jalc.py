@@ -15,6 +15,7 @@ logger.setLevel(DEBUG)
 # JaLCのXSDスキーマでの文字数の上限
 ABSTRACT_MAX_LENGTH = 4000
 DESCRIPTION_MAX_LENGTH = 5000
+RIGHTS_MAX_LENGTH = 2000
 
 
 class JalcError(ValueError):
@@ -113,6 +114,7 @@ def generate(data_dir, output_dir, base_url):
     add_keyword_list(entry, content, content_classification)
     add_subject_list(entry, content, content_classification)
     add_abstract_list(entry, content, content_classification)
+    add_rights(entry, content, content_classification)
     add_description_list(entry, content, content_classification)
 
     # JaLC XMLを出力する
@@ -640,6 +642,66 @@ def add_subject_list(entry, content, content_classification):
         if d.get("subject_scheme"):
             subject.set("subject_scheme", d["subject_scheme"])
         subject.text = str(d["subject"])
+
+
+# JaLCで使用できるアクセス権（Toguraのアクセス権と同じ値）
+JALC_ACCESS_RIGHTS = {
+    "open access",
+    "restricted access",
+    "metadata only access",
+    "embargoed access",
+}
+
+
+def add_rights(entry, content, content_classification):
+    """権利情報を rights_list、アクセス権を access_rights として追加する
+
+    JaLCのXSDスキーマで rights_list・access_rights を記述できるのは、
+    論文（01）と研究データ（03）のみ
+    """
+    if content_classification.text not in ("01", "03"):
+        return
+
+    # 権利情報。言語は記述できないため、同じ内容の権利情報は1回だけ出力する
+    rights_values = []
+    for data in entry.get("rights") or []:
+        uri = str(data.get("rights_uri") or "").strip()
+        text = str(data.get("rights") or "").strip() or uri
+        if text and (text, uri) not in rights_values:
+            rights_values.append((text, uri))
+    if rights_values:
+        rights_list = ET.SubElement(content, "rights_list")
+        for text, uri in rights_values:
+            check_length(text, RIGHTS_MAX_LENGTH, "権利情報")
+            rights = ET.SubElement(rights_list, "rights")
+            rights.text = text
+            if uri:
+                rights.set("uri", uri)
+
+    # アクセス権。エンバーゴ期間中の資料は、利用可能日を date（YYYYMMDD）とする
+    access_rights = entry.get("access_rights")
+    if access_rights in JALC_ACCESS_RIGHTS:
+        elem_access_rights = ET.SubElement(content, "access_rights")
+        elem_access_rights.text = access_rights
+        if access_rights == "embargoed access":
+            available_date = embargo_end_date(entry)
+            if available_date:
+                elem_access_rights.set("date", available_date)
+
+
+def embargo_end_date(entry):
+    """利用可能日（date_type が Available の日付）を YYYYMMDD の形式で返す
+
+    年月日がすべてわかる利用可能日のうち、最も遅いものを返す。なければ None を返す
+    """
+    dates = []
+    for date in entry.get("date") or []:
+        if date.get("date_type") != "Available":
+            continue
+        year, month, day = parse_date(date.get("date"))
+        if day is not None:
+            dates.append(f"{year:04d}{month:02d}{day:02d}")
+    return max(dates, default=None)
 
 
 def add_abstract_list(entry, content, content_classification):
