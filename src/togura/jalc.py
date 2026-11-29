@@ -1,5 +1,6 @@
 import datetime
 import os
+import re
 import xml.etree.ElementTree as ET
 from logging import DEBUG, getLogger
 from urllib.parse import urljoin
@@ -53,64 +54,11 @@ def generate(data_dir, output_dir, base_url):
     result_method = ET.SubElement(head, "result_method")
     result_method.text = "0"
 
+    classifications = jalc_classification(entry)
+    if classifications is None:
+        return
     content_classification = ET.SubElement(head, "content_classification")
-    classification = book_classification = None
-    match entry["type"]:
-        case "conference paper":
-            content_classification.text = "01"
-            classification = "article"
-        case "departmental bulletin paper":
-            content_classification.text = "01"
-            classification = "article"
-        case "journal article":
-            content_classification.text = "01"
-            classification = "article"
-        case "periodical":
-            content_classification.text = "01"
-            classification = "article"
-        case "review article":
-            content_classification.text = "01"
-            classification = "article"
-        case "data paper":
-            content_classification.text = "01"
-            classification = "article"
-        case "editorial":
-            content_classification.text = "01"
-            classification = "article"
-        case "article":
-            content_classification.text = "01"
-            classification = "article"
-        case "other":
-            content_classification.text = "01"
-            classification = "article"
-        case "newspaper":
-            content_classification.text = "01"
-            classification = "article"
-        case "software paper":
-            content_classification.text = "01"
-            classification = "article"
-        case "thesis":
-            content_classification.text = "02"
-            book_classification = "03"
-        case "bachelor thesis":
-            content_classification.text = "02"
-            book_classification = "03"
-        case "master thesis":
-            content_classification.text = "02"
-            book_classification = "03"
-        case "doctoral thesis":
-            content_classification.text = "02"
-            book_classification = "03"
-        case "learning material":
-            content_classification.text = "04"
-        case "learning object":
-            content_classification.text = "04"
-        case "dataset":
-            content_classification.text = "03"
-        case "software":
-            content_classification.text = "03"
-        case _:
-            return
+    content_classification.text, classification, book_classification = classifications
 
     request_kind = ET.SubElement(head, "request_kind")
     request_kind.text = "01"
@@ -142,40 +90,24 @@ def generate(data_dir, output_dir, base_url):
     add_contributor(entry, root, content, content_classification)
     add_date(entry, root, content, content_classification, classification)
 
-    if entry.get("relation"):
-        relation_list = ET.SubElement(content, "relation_list")
-        for relation in entry["relation"]:
-            related_content = ET.SubElement(relation_list, "related_content")
-            if relation["related_identifier"].get("identifier_type"):
-                related_content.set(
-                    "type", relation["related_identifier"]["identifier_type"]
-                )
-                related_content.set("relation", relation["relation_type"])
-            related_content.text = relation["related_identifier"]["identifier"]
+    add_relation_list(entry, content, content_classification)
 
-    if content_classification.text in ["02", "03"]:
+    # 出版者は、書籍・報告書（02）、研究データ（03）、教材（04）で必須
+    if content_classification.text in ["02", "03", "04"]:
         publisher = ET.SubElement(content, "publisher")
         publisher_name = ET.SubElement(publisher, "publisher_name")
-        if entry.get("publisher"):
-            publisher_name.text = entry["publisher"][0]["publisher"]
-        else:
-            publisher_name.text = conf.organization
+        publisher_name.text = first_publisher_name(entry) or conf.organization
 
-    if entry.get("volume"):
-        volume = ET.SubElement(content, "volume")
-        volume.text = entry["volume"]
-
-    if entry.get("issue"):
-        issue = ET.SubElement(content, "issue")
-        issue.text = entry["issue"]
-
-    if entry.get("page_start"):
-        first_page = ET.SubElement(content, "first_page")
-        first_page.text = entry["page_start"]
-
-    if entry.get("page_end"):
-        last_page = ET.SubElement(content, "last_page")
-        last_page.text = entry["page_end"]
+    # 巻号・ページは、JaLCのXSDスキーマでは論文のみ記述できる
+    if classification == "article":
+        for key, tag in [
+            ("volume", "volume"),
+            ("issue", "issue"),
+            ("page_start", "first_page"),
+            ("page_end", "last_page"),
+        ]:
+            if entry.get(key):
+                ET.SubElement(content, tag).text = str(entry[key])
 
     add_funding_reference(entry, root, content, content_classification)
     add_keyword_list(entry, content, content_classification)
@@ -324,6 +256,69 @@ def add_person(parent, tag, sequence, person, name_key):
     return elem_person
 
 
+# JaLCのコンテンツ分類が論文（01）の資源タイプ
+ARTICLE_TYPES = {
+    "conference paper",
+    "departmental bulletin paper",
+    "journal article",
+    "periodical",
+    "review article",
+    "data paper",
+    "editorial",
+    "article",
+    "other",
+    "newspaper",
+    "software paper",
+}
+
+# JaLCのコンテンツ分類が書籍・報告書（02）の資源タイプと、書籍分類（book_classification）
+# 01: 書籍、02: 報告書、03: 学位論文、04: 会議発表論文、05: 課題
+# https://japanlinkcenter.org/manual/book_report/book_classification.html
+BOOK_CLASSIFICATIONS = {
+    "book": "01",
+    # 会議録（1冊の書籍）
+    "conference proceedings": "01",
+    "report": "02",
+    "research report": "02",
+    "technical report": "02",
+    "policy report": "02",
+    "working paper": "02",
+    "data management plan": "02",
+    "thesis": "03",
+    "bachelor thesis": "03",
+    "master thesis": "03",
+    "doctoral thesis": "03",
+    "conference output": "04",
+    "conference presentation": "04",
+    "conference poster": "04",
+}
+
+# JaLCのコンテンツ分類が研究データ（03）・教材（04）の資源タイプ
+RESEARCH_DATA_TYPES = {"dataset", "software"}
+E_LEARNING_TYPES = {"learning material", "learning object"}
+
+
+def jalc_classification(entry):
+    """資源タイプから、JaLCの (コンテンツ分類, 論文の分類, 書籍分類) を決める
+
+    JaLCのコンテンツ分類に対応しない資源タイプの場合は None を返す
+    """
+    resource_type = entry.get("type")
+    # 会議発表論文は、雑誌に収録されていれば（収録物識別子があれば）論文、
+    # なければ書籍・報告書の会議発表論文とする（論文には雑誌の識別子が必須のため）
+    if resource_type == "conference paper" and not entry.get("source_identifier"):
+        return "02", None, "04"
+    if resource_type in ARTICLE_TYPES:
+        return "01", "article", None
+    if resource_type in BOOK_CLASSIFICATIONS:
+        return "02", None, BOOK_CLASSIFICATIONS[resource_type]
+    if resource_type in RESEARCH_DATA_TYPES:
+        return "03", None, None
+    if resource_type in E_LEARNING_TYPES:
+        return "04", None, None
+    return None
+
+
 def add_creator(entry, root, content):
     creator_list = ET.SubElement(content, "creator_list")
     for i, creator in enumerate(entry["creator"]):
@@ -365,22 +360,22 @@ def add_date(entry, root, content, content_classification, classification):
                 pub_date_str = date["date"]
 
         if pub_date_str:
-            if type(pub_date_str) is str:
-                pub_date = datetime.datetime.strptime(pub_date_str, "%Y-%m-%d")
-            elif type(pub_date_str) is datetime.date:
-                pub_date = pub_date_str
+            year, month, day = parse_date(pub_date_str)
+            if year is None:
+                logger.warning(f"日付 {pub_date_str} を読み込めませんでした")
+            else:
+                # 発行年は必須、月・日はわかる場合のみ出力する
+                publication_date = ET.SubElement(content, "publication_date")
+                ET.SubElement(publication_date, "year").text = f"{year:04d}"
+                if month is not None:
+                    ET.SubElement(publication_date, "month").text = f"{month:02d}"
+                    if day is not None:
+                        ET.SubElement(publication_date, "day").text = f"{day:02d}"
 
-            publication_date = ET.SubElement(content, "publication_date")
-            year = ET.SubElement(publication_date, "year")
-            year.text = str(pub_date.year).zfill(4)
-            month = ET.SubElement(publication_date, "month")
-            month.text = str(pub_date.month).zfill(2)
-            day = ET.SubElement(publication_date, "day")
-            day.text = str(pub_date.day).zfill(2)
-
-            if classification == "article":
-                elem_date = ET.SubElement(content, "date")
-                elem_date.text = pub_date.strftime("%Y%m%d")
+                # 論文の date（YYYYMMDD）は、年月日がすべてわかる場合のみ出力する
+                if classification == "article" and day is not None:
+                    elem_date = ET.SubElement(content, "date")
+                    elem_date.text = f"{year:04d}{month:02d}{day:02d}"
 
     if entry.get("date") and content_classification.text == "03":
         date_list = ET.SubElement(content, "date_list")
@@ -413,6 +408,103 @@ def first_value(items, key):
         if item.get(key):
             return item[key], item.get("lang")
     return None, None
+
+
+# JPCOARの関連識別子のタイプと、JaLCの related_content の type の対応
+# 研究データ以外（論文・書籍・教材など）で使用できる type
+JALC_RELATED_CONTENT_TYPES = {
+    "DOI": "DOI",
+    "ISBN": "ISBN",
+    "URI": "URL",
+}
+# 研究データで使用できる type
+JALC_RESEARCH_RELATED_CONTENT_TYPES = {
+    **JALC_RELATED_CONTENT_TYPES,
+    "ARK": "ARK",
+    "arXiv": "arXiv",
+    "HDL": "Handle",
+    "PISSN": "ISSN",
+    "ISSN": "ISSN",
+    "EISSN": "EISSN",
+    "PMID": "PMID",
+    "PURL": "PURL",
+}
+
+
+def add_relation_list(entry, content, content_classification):
+    """関連情報を relation_list として追加する
+
+    関連識別子のタイプはJaLCの type に変換する。JaLCで使用できないタイプの関連情報と、
+    関連識別子のない関連情報は出力しない
+    """
+    if content_classification.text == "03":
+        related_content_types = JALC_RESEARCH_RELATED_CONTENT_TYPES
+    else:
+        related_content_types = JALC_RELATED_CONTENT_TYPES
+
+    related_contents = []
+    for relation in entry.get("relation") or []:
+        related_identifier = relation.get("related_identifier") or {}
+        identifier = related_identifier.get("identifier")
+        identifier_type = related_identifier.get("identifier_type")
+        if not identifier or not relation.get("relation_type"):
+            continue
+        if identifier_type not in related_content_types:
+            logger.warning(
+                f"関連識別子 {identifier} のタイプ {identifier_type} はJaLCで使用できないため、出力しませんでした"
+            )
+            continue
+        related_content = ET.Element(
+            "related_content",
+            {
+                "type": related_content_types[identifier_type],
+                "relation": relation["relation_type"],
+            },
+        )
+        related_content.text = identifier
+        related_contents.append(related_content)
+
+    # relation_list には related_content が1件以上必要
+    if related_contents:
+        relation_list = ET.SubElement(content, "relation_list")
+        relation_list.extend(related_contents)
+
+
+def parse_date(value):
+    """日付を (年, 月, 日) にする。わからない部分は None とする
+
+    YYYY、YYYY-MM、YYYY-MM-DD、年の数値、日付の範囲（1777/1830 など。開始日を使用する）
+    に対応する。読み込めない場合は (None, None, None) を返す
+    """
+    if isinstance(value, datetime.datetime):
+        value = value.date()
+    if isinstance(value, datetime.date):
+        return value.year, value.month, value.day
+    text = str(value).strip().split("/")[0].strip()
+    match = re.fullmatch(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?", text)
+    if not match:
+        return None, None, None
+    year = int(match[1])
+    month = int(match[2]) if match[2] else None
+    day = int(match[3]) if match[3] else None
+    try:
+        # 存在しない日付（2021-02-30 など）は読み込まない
+        datetime.date(year, month or 1, day or 1)
+    except ValueError:
+        return None, None, None
+    return year, month, day
+
+
+def first_publisher_name(entry):
+    """出版者（publisher）、なければ出版者情報（jpcoar_publisher）の最初の出版者名"""
+    for publisher in entry.get("publisher") or []:
+        if publisher.get("publisher"):
+            return publisher["publisher"]
+    for jpcoar_publisher in entry.get("jpcoar_publisher") or []:
+        for name in jpcoar_publisher.get("publisher_name") or []:
+            if name.get("publisher_name"):
+                return name["publisher_name"]
+    return None
 
 
 def add_funding_reference(entry, root, content, content_classification=None):
