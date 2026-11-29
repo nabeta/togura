@@ -5,6 +5,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from logging import DEBUG, getLogger
 
+from rocrate.model.contextentity import ContextEntity
 from rocrate.model.person import Person
 from rocrate.rocrate import ROCrate
 from ruamel.yaml import YAML
@@ -38,15 +39,12 @@ def generate(data_dir, output_dir, root):
             },
         )
 
-    # 作成者を追加
-    if entry.get("creator"):
-        for creator in entry["creator"]:
-            if len(creator["creator_name"]) > 0:
-                crate.add(
-                    Person(
-                        crate, properties={"name": creator["creator_name"][0]["name"]}
-                    )
-                )
+    # 作成者・寄与者を追加し、ルートデータセットの author・contributor から参照する
+    add_people(crate, entry.get("creator"), "creator_name", "author")
+    add_people(crate, entry.get("contributor"), "contributor_name", "contributor")
+
+    # 権利情報を追加し、ルートデータセットの license から参照する
+    add_rights(crate, entry.get("rights"))
 
     # JPCOARスキーマのXMLファイルを追加
     with tempfile.TemporaryDirectory() as tempdir:
@@ -64,5 +62,67 @@ def generate(data_dir, output_dir, root):
             )
 
         # ディレクトリを出力
-        crate_dir = f"public/{entry_id}"
+        crate_dir = os.path.join(output_dir, entry_id)
         crate.write(crate_dir)
+
+
+def orcid_of(person):
+    """作成者・寄与者のORCIDをURLの形式で返す。ORCIDがなければ None を返す"""
+    for name_identifier in person.get("name_identifier") or []:
+        identifier = str(name_identifier.get("identifier") or "").strip()
+        if name_identifier.get("identifier_scheme") == "ORCID" and identifier:
+            return f"https://orcid.org/{identifier.removeprefix('https://orcid.org/')}"
+    return None
+
+
+def add_people(crate, people, name_key, property_name):
+    """作成者・寄与者を Person としてRO-Crateに追加し、ルートデータセットから参照する
+
+    ORCIDがあれば、ORCIDのURLを Person の @id とする（RO-Crateの推奨）。
+    同じORCIDの人物は1つの Person とし、同じ項目から2回以上参照しない
+    """
+    for data in people or []:
+        names = data.get(name_key) or []
+        if not names:
+            continue
+
+        orcid = orcid_of(data)
+        person = crate.get(orcid) if orcid else None
+        if person is None:
+            person = Person(crate, orcid, properties={"name": names[0]["name"]})
+            crate.add(person)
+
+        link_from_root(crate, property_name, person)
+
+
+def link_from_root(crate, property_name, entity):
+    """ルートデータセットの項目から、エンティティを参照する。すでに参照していれば追加しない"""
+    linked = crate.root_dataset.get(property_name) or []
+    if not isinstance(linked, list):
+        linked = [linked]
+    if entity not in linked:
+        crate.root_dataset.append_to(property_name, entity)
+
+
+def add_rights(crate, rights):
+    """権利情報を CreativeWork としてRO-Crateに追加し、ルートデータセットの license から参照する
+
+    権利情報のURIがあれば、URIを CreativeWork の @id とする（RO-Crateの推奨）。
+    URIがなければ、RO-Crate内のIDとする。同じURIの権利情報は1つの CreativeWork とする
+    """
+    for data in rights or []:
+        uri = str(data.get("rights_uri") or "").strip()
+        text = str(data.get("rights") or "").strip()
+        if not uri and not text:
+            continue
+
+        license_entity = crate.get(uri) if uri else None
+        if license_entity is None:
+            license_entity = ContextEntity(
+                crate,
+                uri or None,
+                properties={"@type": "CreativeWork", "name": text or uri},
+            )
+            crate.add(license_entity)
+
+        link_from_root(crate, "license", license_entity)
