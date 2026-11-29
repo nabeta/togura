@@ -180,3 +180,95 @@ def test_without_rights(tmp_path, monkeypatch, rights):
         for i in graph.values()
         if i.get("@type") == "CreativeWork" and i["@id"] != "ro-crate-metadata.json"
     ]
+
+
+# --- 内容記述 ---
+
+
+def description(text, description_type=None, lang="ja"):
+    data = {"description": text, "lang": lang}
+    if description_type:
+        data["description_type"] = description_type
+    return data
+
+
+def test_abstract_and_description(tmp_path, monkeypatch):
+    """抄録は abstract に、それ以外の内容記述は description に追加する"""
+    root = generate_graph(
+        tmp_path,
+        monkeypatch,
+        description=[
+            description("日本語の抄録", "Abstract"),
+            description("English abstract", "Abstract", "en"),
+            description("目次", "TableOfContents"),
+            description("手法", "Methods"),
+            description("技術情報", "TechnicalInfo"),
+            description("その他", "Other"),
+            description("種類のない内容記述"),
+        ],
+    )["./"]
+    assert root["abstract"] == ["日本語の抄録", "English abstract"]
+    assert root["description"] == [
+        "目次",
+        "手法",
+        "技術情報",
+        "その他",
+        "種類のない内容記述",
+    ]
+
+
+def test_single_values_are_strings(tmp_path, monkeypatch):
+    """1件の場合はリストではなく文字列にする"""
+    root = generate_graph(
+        tmp_path,
+        monkeypatch,
+        description=[description("抄録", "Abstract"), description("その他", "Other")],
+    )["./"]
+    assert root["abstract"] == "抄録"
+    assert root["description"] == "その他"
+
+
+def test_abstract_only(tmp_path, monkeypatch):
+    """抄録しかなければ、抄録を description にも追加する"""
+    root = generate_graph(
+        tmp_path,
+        monkeypatch,
+        description=[
+            description("日本語の抄録", "Abstract"),
+            description("English abstract", "Abstract", "en"),
+        ],
+    )["./"]
+    assert root["abstract"] == ["日本語の抄録", "English abstract"]
+    assert root["description"] == ["日本語の抄録", "English abstract"]
+
+
+def test_description_without_abstract(tmp_path, monkeypatch):
+    """抄録がなければ abstract は出力しない"""
+    root = generate_graph(
+        tmp_path, monkeypatch, description=[description("その他", "Other")]
+    )["./"]
+    assert "abstract" not in root
+    assert root["description"] == "その他"
+
+
+def test_duplicate_and_empty_descriptions(tmp_path, monkeypatch):
+    """同じ文字列は1回だけ追加し、値のない内容記述は出力しない"""
+    root = generate_graph(
+        tmp_path,
+        monkeypatch,
+        description=[
+            description(" 抄録 ", "Abstract"),
+            description("抄録", "Abstract"),
+            description("", "Other"),
+        ],
+    )["./"]
+    assert root["abstract"] == "抄録"
+    assert root["description"] == "抄録"
+
+
+@pytest.mark.parametrize("descriptions", [None, []])
+def test_without_descriptions(tmp_path, monkeypatch, descriptions):
+    fields = {} if descriptions is None else {"description": descriptions}
+    root = generate_graph(tmp_path, monkeypatch, **fields)["./"]
+    assert "abstract" not in root
+    assert "description" not in root
