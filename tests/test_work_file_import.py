@@ -1,0 +1,380 @@
+"""work-file import コマンドのテスト（OpenAlexのWebAPIはモックする）"""
+
+import math
+from typing import ClassVar
+
+import pandas as pd
+import pytest
+from requests import HTTPError
+from ruamel.yaml import YAML
+from typer.testing import CliRunner
+
+from togura import importer, jpcoar
+from togura.cli import app
+
+runner = CliRunner()
+
+WORK_A = {
+    "doi": "https://doi.org/10.5555/a",
+    "title": "論文A: テスト/検証",
+    "type": "article",
+    "authorships": [
+        {
+            "author": {
+                "display_name": "田辺 浩介",
+                "orcid": "https://orcid.org/0000-0002-9986-7223",
+            }
+        },
+        {"author": {"display_name": "鳥座 太郎", "orcid": None}},
+    ],
+    "open_access": {"is_oa": True},
+    "primary_location": {
+        "license_id": "https://openalex.org/licenses/cc-by",
+        "license": "cc-by",
+        "source": {
+            "display_name": "鳥座大学紀要",
+            "host_organization_name": "鳥座大学",
+            "issn": ["1234-5678", "8765-4321"],
+        },
+    },
+    "publication_date": "2023-04-01",
+    "publication_year": 2023,
+    "language": "ja",
+    "biblio": {"volume": "12", "issue": "3", "first_page": "34", "last_page": "57"},
+}
+
+# 項目の少ない書誌情報
+WORK_MINIMAL = {
+    "doi": "https://doi.org/10.5555/b",
+    "title": None,
+    "type": "article",
+    "authorships": [],
+    "open_access": {"is_oa": False},
+    "primary_location": None,
+    "publication_date": None,
+    "publication_year": 2024,
+    "language": "xx",
+    "biblio": {"volume": None, "issue": None, "first_page": None, "last_page": None},
+}
+
+
+class FakeWorks:
+    """pyalex.Works の代わり"""
+
+    works: ClassVar[dict] = {}
+    requested: ClassVar[list] = []
+
+    def __getitem__(self, doi):
+        FakeWorks.requested.append(doi)
+        if doi not in FakeWorks.works:
+            raise HTTPError("404")
+        return FakeWorks.works[doi]
+
+
+@pytest.fixture
+def fake_works(monkeypatch):
+    FakeWorks.works = {
+        "https://doi.org/10.5555/a": WORK_A,
+        "https://doi.org/10.5555/b": WORK_MINIMAL,
+    }
+    FakeWorks.requested = []
+    monkeypatch.setattr(importer, "Works", FakeWorks)
+    return FakeWorks
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with open(tmp_path / "config.yaml", "w", encoding="utf-8") as f:
+        YAML().dump(
+            {
+                "organization": "鳥座大学",
+                "site_name": "鳥座大学機関リポジトリ",
+                "base_url": "https://togura.example.jp",
+                "email": "",
+                "openalex_api_key": "",
+                "jalc_site_id": "SI/togura.dummy",
+                "logo_filename": "logo.png",
+            },
+            f,
+        )
+    (tmp_path / "work").mkdir()
+    return tmp_path
+
+
+def write_works_xlsx(project, rows):
+    path = project / "works.xlsx"
+    pd.DataFrame(rows, columns=importer.WORK_ID_COLUMNS).to_excel(path, index=False)
+    return path
+
+
+def load_yaml(path):
+    with open(path, encoding="utf-8") as f:
+        return YAML(typ="safe").load(f)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (1001, "1001"),
+        (1001.0, "1001"),
+        (" 1002 ", "1002"),
+        ("abc", "abc"),
+        (math.nan, None),
+        (None, None),
+        ("", None),
+    ],
+)
+def test_normalize_entry_id(value, expected):
+    assert importer.normalize_entry_id(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("https://doi.org/10.5555/ABC", "https://doi.org/10.5555/abc"),
+        ("http://dx.doi.org/10.5555/abc", "https://doi.org/10.5555/abc"),
+        ("10.5555/abc", "https://doi.org/10.5555/abc"),
+        ("https://ci.nii.ac.jp/naid/110000001", None),
+        (math.nan, None),
+    ],
+)
+def test_doi_url_from_cell(value, expected):
+    assert importer.doi_url_from_cell(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("論文A: テスト/検証", "論文A_ テスト_検証"),
+        ("1行目\n2行目", "1行目 2行目"),
+        ("あ" * 60, "あ" * 50),
+        (None, "__title_is_blank__"),
+    ],
+)
+def test_dir_title(title, expected):
+    assert importer.dir_title(title) == expected
+
+
+def test_generate_entry():
+    assert importer.generate_entry(WORK_A) == {
+        "title": [{"title": "論文A: テスト/検証"}],
+        "type": "article",
+        "identifier": ["https://doi.org/10.5555/a"],
+        "creator": [
+            {
+                "creator_name": [{"name": "田辺 浩介"}],
+                "name_identifier": [
+                    {
+                        "identifier_scheme": "ORCID",
+                        "identifier": "https://orcid.org/0000-0002-9986-7223",
+                    }
+                ],
+            },
+            {"creator_name": [{"name": "鳥座 太郎"}]},
+        ],
+        "access_rights": "open access",
+        "rights": [{"rights": "cc-by"}],
+        "publisher": [{"publisher": "鳥座大学"}],
+        "date": [{"date": "2023-04-01", "date_type": "Issued"}],
+        "language": ["jpn"],
+        "source_title": [{"source_title": "鳥座大学紀要"}],
+        "source_identifier": [
+            {"identifier_type": "ISSN", "identifier": "1234-5678"},
+            {"identifier_type": "ISSN", "identifier": "8765-4321"},
+        ],
+        "volume": "12",
+        "issue": "3",
+        "page_start": "34",
+        "page_end": "57",
+    }
+
+
+def test_generate_entry_minimal():
+    """項目の少ない書誌情報でもエラーにならず、値のない項目は出力しない"""
+    assert importer.generate_entry(WORK_MINIMAL) == {
+        "title": [],
+        "type": "article",
+        "identifier": ["https://doi.org/10.5555/b"],
+        "creator": [],
+        "access_rights": "restricted access",
+        "date": [{"date": 2024, "date_type": "Issued"}],
+    }
+
+
+def test_import(project, fake_works):
+    write_works_xlsx(
+        project,
+        [
+            [
+                1001,
+                "https://doi.org/10.5555/a",
+                2023,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            # 登録番号のない行
+            [
+                None,
+                "https://doi.org/10.5555/c",
+                2023,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            # DOIでない行
+            [
+                1002,
+                "https://ci.nii.ac.jp/naid/1",
+                2013,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            # 登録番号が数字でない行
+            [
+                "abc",
+                "https://doi.org/10.5555/a",
+                2023,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            # OpenAlexにない資料
+            [
+                1003,
+                "https://doi.org/10.5555/x",
+                2023,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            [
+                1004,
+                "https://doi.org/10.5555/B",
+                2024,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+        ],
+    )
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert result.exit_code == 0, result.output
+    assert "2件のメタデータファイルを作成しました。" in result.output
+
+    # 空欄のある列でも、登録番号は 1001.0 ではなく 1001 になる
+    assert sorted(p.name for p in (project / "work").iterdir()) == [
+        "1001_論文A_ テスト_検証",
+        "1004___title_is_blank__",
+    ]
+    assert fake_works.requested == [
+        "https://doi.org/10.5555/a",
+        "https://doi.org/10.5555/x",
+        "https://doi.org/10.5555/b",
+    ]
+
+    path = project / "work" / "1001_論文A_ テスト_検証" / "jpcoar20.yaml"
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(importer.YAML_SCHEMA_HEADER)
+    assert "null" not in text
+    assert load_yaml(path) == importer.generate_entry(WORK_A)
+    assert str(path) in result.output
+
+
+def test_import_entry_can_be_generated(project, fake_works):
+    """作成したメタデータは generate でJPCOARスキーマのXMLに変換できる"""
+    write_works_xlsx(
+        project,
+        [[1001, "https://doi.org/10.5555/a", None, None, None, None, None, None, None]],
+    )
+    runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    [path] = (project / "work").glob("1001_*/jpcoar20.yaml")
+    with open(path, encoding="utf-8") as f:
+        entry = YAML().load(f)
+    entry["id"] = "1001"
+    jpcoar.generate(entry, "https://togura.example.jp")
+
+
+def test_import_does_not_overwrite(project, fake_works):
+    """同じ登録番号の資料がすでにあれば、上書きしない"""
+    existing = project / "work" / "1001_編集済み" / "jpcoar20.yaml"
+    existing.parent.mkdir()
+    existing.write_text("title:\n- title: 編集済み\n", encoding="utf-8")
+    write_works_xlsx(
+        project,
+        [[1001, "https://doi.org/10.5555/a", None, None, None, None, None, None, None]],
+    )
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert result.exit_code == 0, result.output
+    assert "0件のメタデータファイルを作成しました。" in result.output
+    assert existing.read_text(encoding="utf-8") == "title:\n- title: 編集済み\n"
+    assert [p.name for p in (project / "work").iterdir()] == ["1001_編集済み"]
+    assert fake_works.requested == []
+
+
+def test_import_duplicate_id(project, fake_works):
+    """同じ登録番号が複数あれば、最初の行のみ作成する"""
+    write_works_xlsx(
+        project,
+        [
+            [
+                1001,
+                "https://doi.org/10.5555/a",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            [
+                1001,
+                "https://doi.org/10.5555/b",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+        ],
+    )
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert "1件のメタデータファイルを作成しました。" in result.output
+    assert [p.name for p in (project / "work").iterdir()] == ["1001_論文A_ テスト_検証"]
+
+
+def test_import_missing_columns(project):
+    pd.DataFrame({"doi": ["https://doi.org/10.5555/a"]}).to_excel(
+        project / "works.xlsx", index=False
+    )
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert result.exit_code == 1
+    assert "エラー: works.xlsx に id、url 列がありません。" in result.output
+
+
+def test_import_missing_file(project):
+    result = runner.invoke(app, ["work-file", "import", "missing.xlsx"])
+    assert result.exit_code == 2

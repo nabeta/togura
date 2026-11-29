@@ -492,13 +492,24 @@ def validate(
 
 @work_file_app.command("import")
 def import_from_work_id(
-    file: str = typer.Argument(..., help="資料識別子一覧のExcelファイル"),
+    file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True, dir_okay=False, help="資料識別子一覧のExcelファイル"
+        ),
+    ],
 ):
     """
     資料識別子の一覧からメタデータを作成します。
     """
-
-    importer.import_from_work_id(file)
+    try:
+        created = importer.import_from_work_id(file)
+    except importer.WorkIdFileError as e:
+        typer.echo(f"エラー: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    for path in created:
+        typer.echo(path)
+    typer.echo(f"{len(created)}件のメタデータファイルを作成しました。")
 
 
 @work_file_app.command("create-by-author-id")
