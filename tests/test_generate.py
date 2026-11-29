@@ -5,7 +5,7 @@ import pytest
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
-from togura.cli import app, warn_leading_zero_dirs
+from togura.cli import app, create_project_files, warn_leading_zero_dirs
 
 runner = CliRunner()
 SAMPLE_YAML = (
@@ -16,9 +16,9 @@ SAMPLE_YAML = (
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    """init済みで設定ファイルのあるToguraのフォルダ"""
+    """フォルダを作成済みで設定ファイルのあるToguraのフォルダ"""
     monkeypatch.chdir(tmp_path)
-    assert runner.invoke(app, ["init"]).exit_code == 0
+    create_project_files(tmp_path)
     with open(tmp_path / "config.yaml", "w", encoding="utf-8") as f:
         YAML().dump(
             {

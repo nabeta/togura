@@ -45,35 +45,10 @@ def main(
 
 
 PACKAGE_DIR = Path(__file__).parent
-# init で作成する空のディレクトリ
-INIT_DIRS = ["archive", "public/.well-known", "schema", "trash", "work"]
-# init でパッケージからコピーするディレクトリ
-INIT_COPY_DIRS = ["samples", "templates", ".vscode"]
-
-
-@app.command()
-def init(
-    dir_name: Annotated[
-        Path, typer.Argument(help="作成するフォルダ。省略時は現在のフォルダ")
-    ] = Path("."),
-):
-    """
-    Toguraのフォルダ（ディレクトリ）を設定します。
-    """
-
-    # 初期ディレクトリを作成する
-    for name in INIT_DIRS:
-        (dir_name / name).mkdir(parents=True, exist_ok=True)
-
-    shutil.copy(PACKAGE_DIR / "schema" / "jpcoar.json", dir_name / "schema")
-    for name in INIT_COPY_DIRS:
-        shutil.copytree(PACKAGE_DIR / name, dir_name / name, dirs_exist_ok=True)
-
-    # テンプレートのヘッダーファイルをコピーする。編集済みのファイルは上書きしない
-    head_custom = dir_name / "templates" / "head_custom.html"
-    if not head_custom.exists():
-        shutil.copyfile(PACKAGE_DIR / "templates" / "bootstrap.html", head_custom)
-
+# setup で作成する空のディレクトリ
+PROJECT_DIRS = ["archive", "public/.well-known", "schema", "trash", "work"]
+# setup でパッケージからコピーするディレクトリ
+PROJECT_COPY_DIRS = ["samples", "templates", ".vscode"]
 
 DEFAULT_ORGANIZATION = "鳥座大学"
 DEFAULT_BASE_URL = "https://togura.example.jp"
@@ -81,49 +56,117 @@ DEFAULT_JALC_SITE_ID = "SI/togura.dummy"
 DEFAULT_LOGO_FILENAME = "logo.png"
 
 
+def copy_missing_files(source: Path, dest: Path) -> None:
+    """source のファイルのうち、dest にないファイルのみをコピーする
+
+    既存のファイル（編集したテンプレートなど）は上書きしない
+    """
+    for file in source.rglob("*"):
+        if not file.is_file():
+            continue
+        target = dest / file.relative_to(source)
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(file, target)
+
+
+def create_project_files(project_dir: Path) -> None:
+    """Toguraのフォルダとファイルを作成する
+
+    すでにあるフォルダやファイルは変更しないため、何度実行しても同じ結果になる
+    """
+    for name in PROJECT_DIRS:
+        (project_dir / name).mkdir(parents=True, exist_ok=True)
+
+    schema = project_dir / "schema" / "jpcoar.json"
+    if not schema.exists():
+        shutil.copy2(PACKAGE_DIR / "schema" / "jpcoar.json", schema)
+    for name in PROJECT_COPY_DIRS:
+        copy_missing_files(PACKAGE_DIR / name, project_dir / name)
+
+    # テンプレートのヘッダーファイルを作成する。編集済みのファイルは上書きしない
+    head_custom = project_dir / "templates" / "head_custom.html"
+    if not head_custom.exists():
+        shutil.copyfile(PACKAGE_DIR / "templates" / "bootstrap.html", head_custom)
+
+
+def load_config_values(path: Path) -> dict:
+    """設定ファイルの内容を読み込む。ファイルがなければ空の辞書を返す"""
+    if not path.is_file():
+        return {}
+    with open(path, encoding="utf-8") as file:
+        values = YAML().load(file)
+    return values if isinstance(values, dict) else {}
+
+
 def ask(message: str, default: str = "") -> str:
     """入力を受け付け、空欄の場合は初期値を返す"""
     return input(message).strip() or default
 
 
+def ask_secret(message: str, current: str = "") -> str:
+    """APIキーなど、画面に表示しない入力を受け付ける
+
+    設定済みの値がある場合、空欄なら設定済みの値をそのまま使用する
+    """
+    if current:
+        message = f"{message}（設定済み。変更しない場合は空欄）"
+    return pwinput.pwinput(f"{message}:", mask="*").strip() or current
+
+
 @app.command()
-def setup():
+def setup(
+    dir_name: Annotated[
+        Path, typer.Argument(help="Toguraのフォルダ。省略時は現在のフォルダ")
+    ] = Path("."),
+):
     """
-    Toguraの初期設定を行います。
+    Toguraのフォルダを作成し、初期設定を行います。
+
+    何度実行しても、作成済みのフォルダ・ファイルは変更しません。設定ファイルが
+    すでにある場合は、設定済みの値を初期値とします。
     """
+    create_project_files(dir_name)
+
+    config_path = dir_name / "config.yaml"
+    config = load_config_values(config_path)
 
     organization = ask(
-        f"組織名を入力してください（初期値: {DEFAULT_ORGANIZATION}）:",
-        DEFAULT_ORGANIZATION,
+        f"組織名を入力してください（初期値: {config.get('organization') or DEFAULT_ORGANIZATION}）:",
+        config.get("organization") or DEFAULT_ORGANIZATION,
     )
-    default_site_name = f"{organization}機関リポジトリ"
+    default_site_name = config.get("site_name") or f"{organization}機関リポジトリ"
     site_name = ask(
         f"機関リポジトリの名称を入力してください（初期値: {default_site_name}）:",
         default_site_name,
     )
+    default_base_url = config.get("base_url") or DEFAULT_BASE_URL
     base_url = ask(
-        f"機関リポジトリのトップページのURLを入力してください（初期値: {DEFAULT_BASE_URL}）:",
-        DEFAULT_BASE_URL,
+        f"機関リポジトリのトップページのURLを入力してください（初期値: {default_base_url}）:",
+        default_base_url,
     )
+    current_email = config.get("email") or ""
     email = ask(
-        "機関リポジトリの連絡担当者のメールアドレスを入力してください。空欄でもかまいません:"
+        "機関リポジトリの連絡担当者のメールアドレスを入力してください。空欄でもかまいません"
+        + (f"（初期値: {current_email}）:" if current_email else ":"),
+        current_email,
     )
-    # APIキーは画面に表示しない
-    openalex_api_key = pwinput.pwinput(
-        "OpenAlexのWebAPIキーを入力してください。OpenAlexからの書誌情報の取得を行わない場合は、空欄のままでかまいません:",
-        mask="*",
-    ).strip()
-    cinii_api_key = pwinput.pwinput(
-        "CiNii ResearchのWebAPIキーを入力してください。CiNii Researchからの書誌情報の取得を行わない場合は、空欄のままでかまいません:",
-        mask="*",
-    ).strip()
+    openalex_api_key = ask_secret(
+        "OpenAlexのWebAPIキーを入力してください。OpenAlexからの書誌情報の取得を行わない場合は、空欄のままでかまいません",
+        config.get("openalex_api_key") or "",
+    )
+    cinii_api_key = ask_secret(
+        "CiNii ResearchのWebAPIキーを入力してください。CiNii Researchからの書誌情報の取得を行わない場合は、空欄のままでかまいません",
+        config.get("cinii_api_key") or "",
+    )
+    default_jalc_site_id = config.get("jalc_site_id") or DEFAULT_JALC_SITE_ID
     jalc_site_id = ask(
-        f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {DEFAULT_JALC_SITE_ID}）:",
-        DEFAULT_JALC_SITE_ID,
+        f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {default_jalc_site_id}）:",
+        default_jalc_site_id,
     )
 
-    write_config(
-        Path.cwd() / "config.yaml",
+    # 質問していない設定（logo_filename など）は、設定済みの値を残す
+    config.update(
         {
             "organization": organization,
             "site_name": site_name,
@@ -132,9 +175,11 @@ def setup():
             "openalex_api_key": openalex_api_key,
             "cinii_api_key": cinii_api_key,
             "jalc_site_id": jalc_site_id,
-            "logo_filename": DEFAULT_LOGO_FILENAME,
-        },
+        }
     )
+    config.setdefault("logo_filename", DEFAULT_LOGO_FILENAME)
+    write_config(config_path, config)
+    typer.echo(f"Toguraの初期設定が完了しました。設定ファイル: {config_path}")
 
 
 def entry_id_of(path: Path) -> str:

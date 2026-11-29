@@ -1,3 +1,6 @@
+"""setup コマンドのテスト"""
+
+from pathlib import Path
 from unittest.mock import patch
 
 from ruamel.yaml import YAML
@@ -7,36 +10,88 @@ from togura.cli import app
 
 runner = CliRunner()
 
+DEFAULT_CONFIG = {
+    "organization": "鳥座大学",
+    "site_name": "鳥座大学機関リポジトリ",
+    "base_url": "https://togura.example.jp",
+    "email": "",
+    "openalex_api_key": "",
+    "cinii_api_key": "",
+    "jalc_site_id": "SI/togura.dummy",
+    "logo_filename": "logo.png",
+}
 
-def run_setup(tmp_path, monkeypatch, lines, api_keys=("", "")):
-    """api_keys はOpenAlexとCiNii ResearchのAPIキー（画面に表示しない入力）"""
-    monkeypatch.chdir(tmp_path)
+
+def run_setup(lines=("",) * 5, api_keys=("", ""), args=()):
+    """setup を実行する。api_keys はOpenAlexとCiNii ResearchのAPIキー（画面に表示しない入力）"""
     with patch("togura.cli.pwinput.pwinput", side_effect=list(api_keys)) as pwinput:
-        result = runner.invoke(app, ["setup"], input="\n".join(lines) + "\n")
-    assert pwinput.call_count == 2
+        result = runner.invoke(app, ["setup", *args], input="\n".join(lines) + "\n")
     assert result.exit_code == 0, result.output
-    with open(tmp_path / "config.yaml", encoding="utf-8") as f:
+    assert pwinput.call_count == 2
+    return result
+
+
+def load_config(path: Path):
+    with open(path, encoding="utf-8") as f:
         return YAML(typ="safe").load(f)
 
 
-def test_setup_defaults(tmp_path, monkeypatch):
-    config = run_setup(tmp_path, monkeypatch, ["", "", "", "", ""])
-    assert config == {
-        "organization": "鳥座大学",
-        "site_name": "鳥座大学機関リポジトリ",
-        "base_url": "https://togura.example.jp",
-        "email": "",
-        "openalex_api_key": "",
-        "cinii_api_key": "",
-        "jalc_site_id": "SI/togura.dummy",
-        "logo_filename": "logo.png",
+def assert_project_files(dest: Path):
+    for name in ["archive", "public/.well-known", "trash", "work"]:
+        assert (dest / name).is_dir()
+    assert (dest / "schema" / "jpcoar.json").is_file()
+    assert (dest / ".vscode" / "settings.json").is_file()
+    assert (dest / "templates" / "index.j2").is_file()
+    assert (
+        dest / "samples" / "01_departmental_bulletin_paper_oa" / "jpcoar20.yaml"
+    ).is_file()
+    assert (dest / "templates" / "head_custom.html").read_text(encoding="utf-8") == (
+        dest / "templates" / "bootstrap.html"
+    ).read_text(encoding="utf-8")
+
+
+def snapshot(dest: Path) -> dict:
+    """フォルダの中のすべてのファイルの内容"""
+    return {
+        str(p.relative_to(dest)): p.read_bytes() for p in dest.rglob("*") if p.is_file()
     }
 
 
+# --- フォルダとファイルの作成 ---
+
+
+def test_setup_current_dir(tmp_path, monkeypatch):
+    """フォルダを省略すると、現在のフォルダにフォルダとファイル、設定ファイルを作成する"""
+    monkeypatch.chdir(tmp_path)
+    result = run_setup()
+    assert_project_files(tmp_path)
+    assert load_config(tmp_path / "config.yaml") == DEFAULT_CONFIG
+    assert "Toguraの初期設定が完了しました。" in result.output
+
+
+def test_setup_dir(tmp_path, monkeypatch):
+    """指定したフォルダに、フォルダとファイル、設定ファイルを作成する"""
+    monkeypatch.chdir(tmp_path)
+    run_setup(args=["repo"])
+    assert_project_files(tmp_path / "repo")
+    assert load_config(tmp_path / "repo" / "config.yaml") == DEFAULT_CONFIG
+    assert not (tmp_path / "config.yaml").exists()
+
+
+def test_setup_creates_head_custom_in_target_dir(tmp_path, monkeypatch):
+    """現在のフォルダに head_custom.html があっても、指定したフォルダには作成する"""
+    monkeypatch.chdir(tmp_path)
+    run_setup()
+    run_setup(args=["repo"])
+    assert (tmp_path / "repo" / "templates" / "head_custom.html").is_file()
+
+
+# --- 設定ファイル ---
+
+
 def test_setup_custom_values(tmp_path, monkeypatch):
-    config = run_setup(
-        tmp_path,
-        monkeypatch,
+    monkeypatch.chdir(tmp_path)
+    run_setup(
         [
             " 例示大学 ",
             "",
@@ -46,7 +101,7 @@ def test_setup_custom_values(tmp_path, monkeypatch):
         ],
         api_keys=(" secret ", " cinii-secret "),
     )
-    assert config == {
+    assert load_config(tmp_path / "config.yaml") == {
         "organization": "例示大学",
         # 名称の初期値は組織名から作られる
         "site_name": "例示大学機関リポジトリ",
@@ -57,3 +112,120 @@ def test_setup_custom_values(tmp_path, monkeypatch):
         "jalc_site_id": "SI/example",
         "logo_filename": "logo.png",
     }
+
+
+# --- 冪等性 ---
+
+
+def test_setup_is_idempotent(tmp_path, monkeypatch):
+    """空欄のまま再実行しても、フォルダ・ファイル・設定ファイルは変わらない"""
+    monkeypatch.chdir(tmp_path)
+    run_setup(
+        [
+            "例示大学",
+            "例示大学リポジトリ",
+            "https://repo.example.ac.jp",
+            "a@example.ac.jp",
+            "SI/example",
+        ],
+        api_keys=("secret", "cinii-secret"),
+    )
+    before = snapshot(tmp_path)
+    run_setup()
+    assert snapshot(tmp_path) == before
+
+
+def test_setup_uses_current_config_as_defaults(tmp_path, monkeypatch):
+    """設定済みの値を初期値として表示し、空欄なら設定済みの値を使用する"""
+    monkeypatch.chdir(tmp_path)
+    run_setup(
+        [
+            "例示大学",
+            "例示大学リポジトリ",
+            "https://repo.example.ac.jp",
+            "a@example.ac.jp",
+            "SI/example",
+        ],
+        api_keys=("secret", "cinii-secret"),
+    )
+    # 組織名とメールアドレスのみ変更する
+    result = run_setup(["鳥座大学", "", "", "b@example.ac.jp", ""])
+    config = load_config(tmp_path / "config.yaml")
+    assert config["organization"] == "鳥座大学"
+    # 設定済みの名称は組織名から作り直さない
+    assert config["site_name"] == "例示大学リポジトリ"
+    assert config["base_url"] == "https://repo.example.ac.jp"
+    assert config["email"] == "b@example.ac.jp"
+    assert config["openalex_api_key"] == "secret"
+    assert config["cinii_api_key"] == "cinii-secret"
+    assert config["jalc_site_id"] == "SI/example"
+    assert "初期値: 例示大学リポジトリ" in result.output
+    assert "初期値: https://repo.example.ac.jp" in result.output
+
+
+def test_setup_does_not_show_api_keys(tmp_path, monkeypatch):
+    """設定済みのAPIキーは画面に表示しない"""
+    monkeypatch.chdir(tmp_path)
+    run_setup(api_keys=("secret", "cinii-secret"))
+    with patch("togura.cli.pwinput.pwinput", side_effect=["", ""]) as pwinput:
+        result = runner.invoke(app, ["setup"], input="\n" * 5)
+    prompts = " ".join(call.args[0] for call in pwinput.call_args_list)
+    assert "設定済み" in prompts
+    assert "secret" not in prompts
+    assert "secret" not in result.output
+
+
+def test_setup_keeps_other_config(tmp_path, monkeypatch):
+    """質問していない設定（logo_filename など）と、編集したファイルは変更しない"""
+    monkeypatch.chdir(tmp_path)
+    run_setup()
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        config_path.read_text(encoding="utf-8").replace("logo.png", "my_logo.svg")
+        + "custom_key: value\n",
+        encoding="utf-8",
+    )
+    for path, text in [
+        (tmp_path / "templates" / "index.j2", "カスタムのトップページ"),
+        (tmp_path / "templates" / "head_custom.html", "カスタムのヘッダー"),
+        (
+            tmp_path
+            / "samples"
+            / "01_departmental_bulletin_paper_oa"
+            / "jpcoar20.yaml",
+            "title: 編集済み\n",
+        ),
+    ]:
+        path.write_text(text, encoding="utf-8")
+
+    run_setup()
+
+    config = load_config(config_path)
+    assert config["logo_filename"] == "my_logo.svg"
+    assert config["custom_key"] == "value"
+    assert (tmp_path / "templates" / "index.j2").read_text(encoding="utf-8") == (
+        "カスタムのトップページ"
+    )
+    assert (tmp_path / "templates" / "head_custom.html").read_text(
+        encoding="utf-8"
+    ) == "カスタムのヘッダー"
+    assert (
+        tmp_path / "samples" / "01_departmental_bulletin_paper_oa" / "jpcoar20.yaml"
+    ).read_text(encoding="utf-8") == "title: 編集済み\n"
+
+
+def test_setup_restores_missing_files(tmp_path, monkeypatch):
+    """削除したファイルは、再実行で作成し直す"""
+    monkeypatch.chdir(tmp_path)
+    run_setup()
+    (tmp_path / "templates" / "show.j2").unlink()
+    (tmp_path / "schema" / "jpcoar.json").unlink()
+    run_setup()
+    assert (tmp_path / "templates" / "show.j2").is_file()
+    assert (tmp_path / "schema" / "jpcoar.json").is_file()
+
+
+def test_init_command_is_removed():
+    """init コマンドは setup コマンドに統合した"""
+    result = runner.invoke(app, ["init"])
+    assert result.exit_code == 2
