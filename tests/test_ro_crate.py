@@ -272,3 +272,88 @@ def test_without_descriptions(tmp_path, monkeypatch, descriptions):
     root = generate_graph(tmp_path, monkeypatch, **fields)["./"]
     assert "abstract" not in root
     assert "description" not in root
+
+
+# --- 出版者 ---
+
+
+def publishers_of(graph):
+    """ルートデータセットの publisher から参照する Organization の一覧"""
+    return [graph[item["@id"]] for item in graph["./"].get("publisher", [])]
+
+
+def test_publisher(tmp_path, monkeypatch):
+    """出版者は Organization とし、ルートデータセットの publisher から参照する"""
+    graph = generate_graph(
+        tmp_path,
+        monkeypatch,
+        publisher=[
+            {"publisher": "情報知識学会", "lang": "ja"},
+            {"publisher": "Japan Society of Information and Knowledge", "lang": "en"},
+            # 同じ名前と空の値は除く
+            {"publisher": " 情報知識学会 ", "lang": "ja"},
+            {"publisher": "", "lang": "ja"},
+        ],
+    )
+    publishers = publishers_of(graph)
+    # 言語ごとの名前が同じ出版者かどうかわからないため、名前ごとに1つの Organization とする
+    assert [(p["@type"], p["name"]) for p in publishers] == [
+        ("Organization", "情報知識学会"),
+        ("Organization", "Japan Society of Information and Knowledge"),
+    ]
+    assert all(p["@id"].startswith("#") for p in publishers)
+    assert all("alternateName" not in p for p in publishers)
+
+
+def jpcoar_publisher(names=(), location=None):
+    """出版者情報。記述しない項目はキーを含めない"""
+    data = {}
+    if names:
+        data["publisher_name"] = [
+            {"publisher_name": name, "lang": lang} for name, lang in names
+        ]
+    if location:
+        data["location"] = [{"location": location, "lang": "ja"}]
+    return data
+
+
+def test_jpcoar_publisher(tmp_path, monkeypatch):
+    """出版者情報は出版者ごとに1つの Organization とし、ほかの言語の名前は alternateName とする"""
+    graph = generate_graph(
+        tmp_path,
+        monkeypatch,
+        jpcoar_publisher=[
+            jpcoar_publisher(
+                [("須原屋, 茂兵衞", "ja"), ("Suharaya, Mohei", "en")], location="江戸"
+            ),
+            jpcoar_publisher([("山本, 平左衞門", "ja")]),
+            # 名前のない出版者情報は出力しない
+            jpcoar_publisher(location="京都"),
+        ],
+        # 出版者情報と同じ名前の出版者は除く
+        publisher=[
+            {"publisher": "須原屋, 茂兵衞", "lang": "ja"},
+            {"publisher": "出雲寺, 文次郎", "lang": "ja"},
+        ],
+    )
+    assert [(p["name"], p.get("alternateName")) for p in publishers_of(graph)] == [
+        ("須原屋, 茂兵衞", ["Suharaya, Mohei"]),
+        ("山本, 平左衞門", None),
+        ("出雲寺, 文次郎", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"publisher": []},
+        {"publisher": [{"publisher": "", "lang": "ja"}]},
+        {"jpcoar_publisher": [jpcoar_publisher()]},
+    ],
+)
+def test_without_publisher(tmp_path, monkeypatch, fields):
+    """出版者がいなければ publisher を出力しない"""
+    graph = generate_graph(tmp_path, monkeypatch, **fields)
+    assert "publisher" not in graph["./"]
+    assert not [i for i in graph.values() if i.get("@type") == "Organization"]
