@@ -1107,7 +1107,7 @@ def test_generate_without_relation_list(project):
         ("conference poster", ("02", None, "04")),
         ("dataset", ("03", None, None)),
         ("learning material", ("04", None, None)),
-        ("conference proceedings", None),
+        ("conference proceedings", ("02", None, "01")),
         ("image", None),
     ],
 )
@@ -1140,6 +1140,7 @@ def test_book_classification_types_are_valid():
 @pytest.mark.parametrize(
     ("resource_type", "book_classification"),
     [
+        ("conference proceedings", "01"),
         ("report", "02"),
         ("technical report", "02"),
         ("conference presentation", "04"),

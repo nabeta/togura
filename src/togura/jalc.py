@@ -276,6 +276,8 @@ ARTICLE_TYPES = {
 # https://japanlinkcenter.org/manual/book_report/book_classification.html
 BOOK_CLASSIFICATIONS = {
     "book": "01",
+    # 会議録（1冊の書籍）
+    "conference proceedings": "01",
     "report": "02",
     "research report": "02",
     "technical report": "02",
