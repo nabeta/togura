@@ -269,18 +269,38 @@ Toguraでは、JPCOARスキーマやJaLCのXMLファイルが正しい書式で`
 
 #### JPCOARスキーマ
 
-JPCOARスキーマのXMLファイルの出力チェックは、以下のコマンドで行います。[GitHub上のXSDファイル](https://github.com/JPCOAR/schema/tree/master/2.0)を用いてチェックを行うので、インターネットに接続されている環境で実行する必要があります。
+JPCOARスキーマのXMLファイルの出力チェックを行うには、事前に以下の準備を行い、スキーマファイルを保存する必要があります。
+
+1. `schema`フォルダの中に`jpcoar`フォルダを作成します。
+1. [GitHubのJPCOARスキーマのリポジトリ](https://github.com/JPCOAR/schema)から、「Code」ボタンの「Download ZIP」でzipファイルをダウンロードします。
+1. ダウンロードしたzipファイルを展開し、中にある`2.0`フォルダを先ほど作成した`jpcoar`フォルダの中にコピーします。
+
+出力チェックは以下のコマンドで行います。
 
 ```sh
 uv run togura validate jpcoar20-xml
+```
+
+`schema/jpcoar/2.0`フォルダにスキーマファイルがない場合は、以下のメッセージが表示されます。上記の準備を行ってから、再度実行してください。
+
+```
+エラー: JPCOARスキーマのXSDが /home/nabeta/togura/schema/jpcoar/2.0/jpcoar_scm.xsd にありません。https://github.com/JPCOAR/schema からファイルをダウンロードし、2.0 フォルダを schema/jpcoar フォルダの中にコピーしてください。
+```
+
+出力にエラーがない場合、以下のメッセージが表示されます。
+
+```
+ToguraによるJPCOARスキーマXMLファイルのチェックが完了しました。
 ```
 
 出力にエラーがある場合、以下のようなメッセージが表示されます。
 
 ```
 以下のJPCOARスキーマXMLファイルにエラーがあります。
-/home/nabeta/togura/public/00/jpcoar20.xml
+/home/nabeta/togura/public/1/jpcoar20.xml
 invalid XML syntax: mismatched tag: line 3, column 35
+ToguraによるJPCOARスキーマXMLファイルのチェックが完了しました。
+3件中1件のJPCOARスキーマXMLファイルにエラーがあります。
 ```
 
 #### JaLC
@@ -296,11 +316,17 @@ JaLCのXMLファイルの出力チェックを行うには、事前に以下の�
 uv run togura validate jalc-xml
 ```
 
+`schema`フォルダに`XSDスキーマ`フォルダがない場合は、以下のメッセージが表示されます。上記の準備を行ってから、再度実行してください。
+
+```
+エラー: JaLCのXSDスキーマが /home/nabeta/togura/schema/XSDスキーマ にありません。JaLCのWebサイトからXSDスキーマのzipファイルをダウンロードし、展開した「XSDスキーマ」フォルダを schema フォルダの中にコピーしてください。
+```
+
 出力にエラーがある場合、以下のようなメッセージが表示されます。
 
 ```
 以下のJaLC XMLファイルにエラーがあります。
-/home/nabeta/togura/public/00/jalc.xml
+/home/nabeta/togura/public/1/jalc.xml
 failed validating '' with XsdPatternFacets(['[0-9]+']):
 
 Reason: value doesn't match any pattern of ['[0-9]+']
@@ -317,6 +343,8 @@ Instance:
 
 Path: /root/body/content/publication_date/year
 
+ToguraによるJaLC XMLファイルのチェックが完了しました。
+1件中1件のJaLC XMLファイルにエラーがあります。
 ```
 
 ### エラーへの対応
