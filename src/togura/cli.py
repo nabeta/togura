@@ -4,6 +4,7 @@ import shutil
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import date, datetime, timedelta
+from enum import Enum
 from importlib import metadata
 from logging import DEBUG, getLogger
 from pathlib import Path
@@ -297,64 +298,146 @@ def check_expired_embargo(
     typer.Exit(code=0)
 
 
+class ValidateFormat(str, Enum):
+    """validate コマンドでチェックできるメタデータのフォーマット"""
+
+    jpcoar20_xml = "jpcoar20-xml"
+    jalc_xml = "jalc-xml"
+
+
+# JPCOARスキーマのXSDを入手できるGitHubのリポジトリ
+JPCOAR_SCHEMA_REPOSITORY = "https://github.com/JPCOAR/schema"
+
+# JaLC XMLの content_classification と、JaLCのXSDのファイル名の対応
+JALC_XSD_FILES = {
+    "01": "article",
+    "02": "book",
+    "03": "research_data",
+    "04": "e-learning",
+    "99": "general_data",
+}
+
+# validate でチェックできないXMLとして扱う例外
+VALIDATION_ERRORS = (
+    xmlschema.XMLSchemaValidationError,
+    xmlschema.XMLResourceError,
+    ET.ParseError,
+)
+
+
+def jpcoar_xsd_file() -> Path:
+    """JPCOARスキーマのリポジトリからコピーしたJPCOARスキーマ2.0のXSD"""
+    return Path.cwd() / "schema" / "jpcoar" / "2.0" / "jpcoar_scm.xsd"
+
+
+def load_local_schema(path: Path) -> xmlschema.XMLSchema:
+    """XSDを読み込む。インターネットからはファイルを取得しない"""
+    return xmlschema.XMLSchema(str(path), allow="local")
+
+
+def jalc_xsd_dir() -> Path:
+    """JaLCのWebサイトからダウンロードしたXSDを置くフォルダ"""
+    return Path.cwd() / "schema" / "XSDスキーマ"
+
+
+def jalc_schema_loader():
+    """JaLC XMLの content_classification に対応するXSDを返す関数を作成する
+
+    同じ種別のXSDは1回だけ読み込む
+    """
+    schemas = {}
+
+    def schema_for(file: Path) -> xmlschema.XMLSchema:
+        classification = (
+            ET.parse(file).getroot().findtext(".//head/content_classification")
+        )
+        # 対応する種別がなければ論文のXSDを使用する
+        name = JALC_XSD_FILES.get(classification, "article")
+        if name not in schemas:
+            schemas[name] = load_local_schema(jalc_xsd_dir() / f"{name}.xsd")
+        return schemas[name]
+
+    return schema_for
+
+
+def load_jpcoar_schema():
+    """JPCOARスキーマのXSDを読み込み、ファイルに対応するXSDを返す関数を返す"""
+    path = jpcoar_xsd_file()
+    if not path.is_file():
+        typer.echo(
+            f"エラー: JPCOARスキーマのXSDが {path} にありません。{JPCOAR_SCHEMA_REPOSITORY} からファイルをダウンロードし、2.0 フォルダを schema/jpcoar フォルダの中にコピーしてください。",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    try:
+        schema = load_local_schema(path)
+    except (OSError, xmlschema.XMLSchemaException) as e:
+        typer.echo(
+            f"エラー: JPCOARスキーマのXSDを読み込めませんでした。{path.parent} に 2.0 フォルダのすべてのファイルがあるか確認してください。",
+            err=True,
+        )
+        typer.echo(e, err=True)
+        raise typer.Exit(code=1) from e
+    return lambda _file: schema
+
+
+def load_jalc_schema():
+    """JaLCのXSDスキーマがあるか確認し、ファイルに対応するXSDを返す関数を返す"""
+    if not jalc_xsd_dir().is_dir():
+        typer.echo(
+            f"エラー: JaLCのXSDスキーマが {jalc_xsd_dir()} にありません。JaLCのWebサイトからXSDスキーマのzipファイルをダウンロードし、展開した「XSDスキーマ」フォルダを schema フォルダの中にコピーしてください。",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    return jalc_schema_loader()
+
+
+def validate_files(files: list[Path], schema_for, format_name: str) -> int:
+    """XMLファイルをXSDでチェックし、エラーを表示する。エラーのあったファイル数を返す"""
+    error_count = 0
+    for file in files:
+        try:
+            schema_for(file).validate(str(file))
+        except VALIDATION_ERRORS as e:
+            typer.echo(f"以下の{format_name}にエラーがあります。", err=True)
+            typer.echo(file, err=True)
+            typer.echo(e, err=True)
+            error_count += 1
+    return error_count
+
+
 @app.command()
-def validate(format: str = typer.Argument(..., help="メタデータのフォーマット")):
+def validate(
+    format: Annotated[ValidateFormat, typer.Argument(help="メタデータのフォーマット")],
+):
     """
     メタデータの出力が正しく行われているかのチェックを行います。
     """
-    format_name = None
+    output_dir = Path.cwd() / "public"
     match format:
-        case "jpcoar20-xml":
+        case ValidateFormat.jpcoar20_xml:
             format_name = "JPCOARスキーマXMLファイル"
-            schema = xmlschema.XMLSchema(
-                "https://raw.githubusercontent.com/JPCOAR/schema/refs/heads/master/2.0/jpcoar_scm.xsd"
-            )
-            for file in glob.glob(f"{Path.cwd()}/public/*/jpcoar20.xml"):
-                try:
-                    schema.validate(file)
-                except Exception as e:
-                    typer.echo(f"以下の{format_name}にエラーがあります。")
-                    typer.echo(file)
-                    typer.echo(e)
-                    # raise typer.Exit(code=1)
-                    continue
-
-        # case "togura-yaml":
-        case "jalc-xml":
+            files = sorted(output_dir.glob("*/jpcoar20.xml"))
+            load_schema = load_jpcoar_schema
+        case ValidateFormat.jalc_xml:
             format_name = "JaLC XMLファイル"
-            for file in glob.glob(f"{Path.cwd()}/public/*/jalc.xml"):
-                schema_file = None
-                classification = (
-                    ET.parse(file).getroot().find(".//head/content_classification").text
-                )
-                match classification:
-                    case "01":
-                        schema_file = "article"
-                    case "02":
-                        schema_file = "book"
-                    case "03":
-                        schema_file = "research_data"
-                    case "04":
-                        schema_file = "e-learning"
-                    case "99":
-                        schema_file = "general_data"
-                    case _:
-                        schema_file = "article"
+            files = sorted(output_dir.glob("*/jalc.xml"))
+            load_schema = load_jalc_schema
 
-                schema = xmlschema.XMLSchema(
-                    f"{Path.cwd()}/schema/XSDスキーマ/{schema_file}.xsd"
-                )
-                try:
-                    schema.validate(file)
-                except Exception as e:
-                    typer.echo(f"以下の{format_name}にエラーがあります。")
-                    typer.echo(file)
-                    typer.echo(e)
-                    # raise typer.Exit(code=1)
-                    continue
+    # チェックするファイルがなければ、XSDを読み込まずに終了する
+    if not files:
+        typer.echo(f"チェックする{format_name}がありません。")
+        return
 
+    schema_for = load_schema()
+    error_count = validate_files(files, schema_for, format_name)
     typer.echo(f"Toguraによる{format_name}のチェックが完了しました。")
-    typer.Exit(code=0)
+    if error_count:
+        typer.echo(
+            f"{len(files)}件中{error_count}件の{format_name}にエラーがあります。",
+            err=True,
+        )
+        raise typer.Exit(code=1)
 
 
 @work_file_app.command("import")
