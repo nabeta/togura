@@ -52,3 +52,46 @@ def test_generate():
             entry["id"] = 1
             result = jpcoar.generate(entry, "https://togura.example.jp")
             assert type(result) is ET.Element
+
+
+def test_generate_rights_holder():
+    """権利者情報が識別子と権利者名とともに出力される"""
+    yaml = YAML()
+    path = f"{os.path.dirname(__file__)}/../src/togura/samples/01_departmental_bulletin_paper_oa/jpcoar20.yaml"
+    with open(path, encoding="utf-8") as f:
+        entry = yaml.load(f)
+    entry["id"] = 1
+    entry["rights_holder"] = [
+        {
+            "name_identifier": [
+                {"identifier_scheme": "ROR", "identifier": "https://ror.org/057zh3y96"}
+            ],
+            "rights_holder_name": [
+                {"name": "東京大学", "lang": "ja"},
+                {"name": "The University of Tokyo", "lang": "en"},
+            ],
+        },
+        # 識別子のない権利者
+        {"rights_holder_name": [{"name": "鳥座大学", "lang": "ja"}]},
+    ]
+    root = jpcoar.generate(entry, "https://togura.example.jp")
+
+    ns = {"jpcoar": jpcoar.ns["jpcoar"]}
+    rights_holders = root.findall("jpcoar:rightsHolder", ns)
+    assert len(rights_holders) == 2
+
+    [name_identifier] = rights_holders[0].findall("jpcoar:nameIdentifier", ns)
+    assert name_identifier.attrib == {
+        "nameIdentifierScheme": "ROR",
+        "nameIdentifierURI": "https://ror.org/057zh3y96",
+    }
+    assert name_identifier.text == "https://ror.org/057zh3y96"
+    assert [
+        (e.get("xml:lang"), e.text)
+        for e in rights_holders[0].findall("jpcoar:rightsHolderName", ns)
+    ] == [("ja", "東京大学"), ("en", "The University of Tokyo")]
+
+    assert rights_holders[1].findall("jpcoar:nameIdentifier", ns) == []
+    assert [
+        e.text for e in rights_holders[1].findall("jpcoar:rightsHolderName", ns)
+    ] == ["鳥座大学"]
