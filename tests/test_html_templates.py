@@ -1,6 +1,7 @@
 """src/togura/templates/*.j2 のテスト"""
 
 import datetime
+import re
 import shutil
 from html.parser import HTMLParser
 from pathlib import Path
@@ -782,3 +783,74 @@ def test_index_title_link_has_no_surrounding_space(
             f'<a href="{entry["id"]}/ro-crate-preview.html">{entry["id"]}\n' in source
         )
         assert f"{entry['title'][0]['title']}</a>" in source
+
+
+# 詳細画面（show.j2）: IIIFビューア
+
+MIRADOR_SCRIPT = "https://cdn.jsdelivr.net/npm/mirador@3/dist/mirador.min.js"
+
+
+def render_show_source(env, entry):
+    return env.get_template("show.j2").render(
+        entry=entry, files=[], base_url=BASE_URL, site_name=SITE_NAME
+    )
+
+
+def test_show_iiif_viewer(env):
+    """IIIFマニフェストのファイルがあれば、IIIFビューアで表示する"""
+    entry = load_sample(PACKAGE_DIR / "samples" / "12_digital_archive")
+    source = render_show_source(env, entry)
+    doc = parse(source)
+    assert [d.attrs.get("id") for d in doc.iter("div") if d.attrs.get("id")] == [
+        "iiif-viewer"
+    ]
+    assert MIRADOR_SCRIPT in [s.attrs.get("src") for s in doc.iter("script")]
+    assert '{ manifestId: "https://kokusho.nijl.ac.jp/biblio/200017323/manifest" }' in (
+        source
+    )
+    # ファイル情報にもマニフェストのURLを表示する
+    assert "https://kokusho.nijl.ac.jp/biblio/200017323/manifest" in [
+        a.attrs.get("href") for a in doc.iter("a")
+    ]
+
+
+def test_show_without_iiif_viewer(env):
+    """IIIFマニフェストのファイルがなければ、IIIFビューアのJavaScriptを読み込まない"""
+    entry = load_sample(PACKAGE_DIR / "samples" / "01_departmental_bulletin_paper_oa")
+    source = render_show_source(env, entry)
+    assert "iiif-viewer" not in source
+    assert "mirador" not in source
+
+
+def test_show_iiif_viewer_manifests(env):
+    """IIIFマニフェストが複数あれば、すべて表示する。URIのないファイルは除く"""
+    entry = minimal_entry(
+        file=[
+            {"object_type": "iiif", "uri": "https://example.jp/iiif/1/manifest"},
+            {"object_type": "fulltext", "uri": "https://example.jp/1.pdf"},
+            {"object_type": "iiif"},
+            {"object_type": "iiif", "uri": "https://example.jp/iiif/2/manifest"},
+        ]
+    )
+    source = render_show_source(env, entry)
+    assert re.findall(r'manifestId: "([^"]+)"', source) == [
+        "https://example.jp/iiif/1/manifest",
+        "https://example.jp/iiif/2/manifest",
+    ]
+    assert source.count(MIRADOR_SCRIPT) == 1
+
+
+def test_show_iiif_viewer_escapes_manifest(env):
+    """マニフェストのURLは、JavaScriptの文字列として安全に埋め込む"""
+    entry = minimal_entry(
+        file=[
+            {
+                "object_type": "iiif",
+                "uri": 'https://example.jp/manifest?a="b"</script><script>alert(1)',
+            }
+        ]
+    )
+    source = render_show_source(env, entry)
+    script = source[source.index("Mirador.viewer") :]
+    assert "</script><script>alert(1)" not in script.split("</script>")[0]
+    assert "\\u003c/script\\u003e" in script
