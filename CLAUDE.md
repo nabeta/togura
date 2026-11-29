@@ -41,6 +41,7 @@ The YAML keys must agree across `schema/jpcoar.json`, `jpcoar.py` (reader) and `
 
 ## Tests
 
-- `tests/test_migrate.py` — round-trip test: each `tests/samples/<NN_name>.xml` (JPCOAR 2.0 sample XML) is fed through `migrate.migrate()` with `Scythe` mocked, and the output must equal `src/togura/samples/<NN_name>/jpcoar20.yaml`. Cases are discovered automatically from XML files that have a matching sample directory.
-- Treat the XML files in `tests/samples/` as the source of truth: if migration output and a sample YAML disagree, fix `migrate.py` or the sample YAML, never the XML.
+- `tests/test_migrate.py` — round-trip test: each `tests/jpcoar/schema/2.0/samples/<NN_name>.xml` (JPCOAR 2.0 sample XML) is fed through `migrate.migrate()` with `Scythe` mocked, and the output must equal `src/togura/samples/<NN_name>/jpcoar20.yaml`. Cases are discovered automatically from XML files that have a matching sample directory.
+- `tests/jpcoar/` is a local copy of the JPCOAR schema repository (XSDs and sample XMLs for 1.0, 2.0 and 2.1). It is gitignored, so tests that need it skip when it is missing (as in CI).
+- Treat the XML files in `tests/jpcoar/schema/2.0/samples/` as the source of truth: if migration output and a sample YAML disagree, fix `migrate.py` or the sample YAML, never the XML.
 - `tests/test_jpcoar.py`, `test_jalc.py`, `test_html*.py` read the sample YAMLs too, so editing a sample can surface bugs in other converters.
