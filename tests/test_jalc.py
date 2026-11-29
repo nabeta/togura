@@ -1297,3 +1297,74 @@ def test_generate_rights_too_long(project):
     entry["rights"] = [{"rights": "あ" * 2001}]
     with pytest.raises(jalc.JalcError, match="権利情報が2001文字あります"):
         generate_jalc(project, entry)
+
+
+# --- 主題の文字数の上限 ---
+
+
+def dataset_with_subject(text, lang="ja"):
+    entry = load_sample("07_dataset")
+    subject = {"subject": text, "subject_scheme": "Other"}
+    if lang:
+        subject["lang"] = lang
+    entry["subject"] = [subject]
+    return entry
+
+
+def test_generate_subject_max_length(project):
+    """2000文字の主題は出力できる"""
+    xml_path = generate_jalc(project, dataset_with_subject("あ" * 2000))
+    assert len(subjects_of(xml_path)[0].text) == 2000
+    validate_with_schema_if_available(xml_path)
+
+
+@pytest.mark.parametrize(("lang", "target"), [("ja", "主題（ja）"), (None, "主題")])
+def test_generate_subject_too_long(project, lang, target):
+    """2000文字を超える研究データの主題はエラーにする"""
+    with pytest.raises(jalc.JalcError) as e:
+        generate_jalc(project, dataset_with_subject("あ" * 2001, lang))
+    assert str(e.value) == (
+        f"{target}が2001文字あります。JaLCでは2000文字以内で記述してください。"
+    )
+
+
+def test_generate_long_classification_subject_for_article(project):
+    """論文の分類記号の主題は keyword_list に出力しないため、文字数を確認しない"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["subject"] = [{"subject": "あ" * 2001, "subject_scheme": "NDC"}]
+    assert generate_jalc(project, entry).exists()
+
+
+@pytest.mark.parametrize("resource_type", ["journal article", "learning material"])
+def test_generate_keyword_max_length(project, resource_type):
+    """論文・教材の主題（keyword）は1000文字まで出力できる"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["type"] = resource_type
+    entry["subject"] = [
+        {"subject": "あ" * 1000, "subject_scheme": "Other", "lang": "ja"}
+    ]
+    xml_path = generate_jalc(project, entry)
+    assert len(keywords_of(xml_path)[0].text) == 1000
+    validate_with_schema_if_available(xml_path)
+
+
+@pytest.mark.parametrize("resource_type", ["journal article", "learning material"])
+def test_generate_keyword_too_long(project, resource_type):
+    """1000文字を超える論文・教材の主題はエラーにする"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    entry["type"] = resource_type
+    entry["subject"] = [
+        {"subject": "あ" * 1001, "subject_scheme": "Other", "lang": "ja"}
+    ]
+    with pytest.raises(jalc.JalcError) as e:
+        generate_jalc(project, entry)
+    assert str(e.value) == (
+        "主題（ja）が1001文字あります。JaLCでは1000文字以内で記述してください。"
+    )
+
+
+def test_generate_long_keyword_for_dataset(project):
+    """研究データの主題の上限は2000文字（keyword_list ではなく subject_list のため）"""
+    xml_path = generate_jalc(project, dataset_with_subject("あ" * 1500))
+    assert len(subjects_of(xml_path)[0].text) == 1500
+    validate_with_schema_if_available(xml_path)
