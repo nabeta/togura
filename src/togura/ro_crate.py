@@ -46,6 +46,9 @@ def generate(data_dir, output_dir, root):
     # 権利情報を追加し、ルートデータセットの license から参照する
     add_rights(crate, entry.get("rights"))
 
+    # 内容記述をルートデータセットの abstract・description に追加する
+    add_descriptions(crate, entry.get("description"))
+
     # JPCOARスキーマのXMLファイルを追加
     with tempfile.TemporaryDirectory() as tempdir:
         with open(f"{tempdir}/jpcoar20.xml", "w", encoding="utf-8") as xml_file:
@@ -126,3 +129,28 @@ def add_rights(crate, rights):
             crate.add(license_entity)
 
         link_from_root(crate, "license", license_entity)
+
+
+def add_descriptions(crate, descriptions):
+    """内容記述をルートデータセットの abstract・description に追加する
+
+    内容記述の種類が Abstract のものは abstract に、それ以外は description に追加する。
+    RO-Crateではルートデータセットに description が必要なため、抄録以外の内容記述が
+    なければ、抄録を description にも追加する。同じ文字列は1回だけ追加する
+    """
+    abstracts = []
+    others = []
+    for data in descriptions or []:
+        text = str(data.get("description") or "").strip()
+        if not text:
+            continue
+        if data.get("description_type") == "Abstract":
+            abstracts.append(text)
+        else:
+            others.append(text)
+
+    # 1件の場合は文字列、2件以上の場合はリストとする
+    for text in dict.fromkeys(abstracts):
+        crate.root_dataset.append_to("abstract", text, compact=True)
+    for text in dict.fromkeys(others or abstracts):
+        crate.root_dataset.append_to("description", text, compact=True)
