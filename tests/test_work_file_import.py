@@ -1,6 +1,8 @@
 """work-file import コマンドのテスト（OpenAlexのWebAPIはモックする）"""
 
+import json
 import math
+from pathlib import Path
 from typing import ClassVar
 
 import pandas as pd
@@ -159,7 +161,7 @@ def test_dir_title(title, expected):
 def test_generate_entry():
     assert importer.generate_entry(WORK_A) == {
         "title": [{"title": "論文A: テスト/検証"}],
-        "type": "article",
+        "type": "journal article",
         "identifier": ["https://doi.org/10.5555/a"],
         "creator": [
             {
@@ -194,7 +196,7 @@ def test_generate_entry_minimal():
     """項目の少ない書誌情報でもエラーにならず、値のない項目は出力しない"""
     assert importer.generate_entry(WORK_MINIMAL) == {
         "title": [],
-        "type": "article",
+        "type": "journal article",
         "identifier": ["https://doi.org/10.5555/b"],
         "creator": [],
         "access_rights": "restricted access",
@@ -378,3 +380,61 @@ def test_import_missing_columns(project):
 def test_import_missing_file(project):
     result = runner.invoke(app, ["work-file", "import", "missing.xlsx"])
     assert result.exit_code == 2
+
+
+# --- 資源タイプ ---
+
+SCHEMA_RESOURCE_TYPES = json.loads(
+    (
+        Path(__file__).resolve().parent.parent / "src/togura/schema/jpcoar.json"
+    ).read_text(encoding="utf-8")
+)["properties"]["type"]["enum"]
+
+
+@pytest.mark.parametrize(
+    ("openalex_type", "expected"),
+    [
+        ("article", "journal article"),
+        ("book", "book"),
+        ("book-chapter", "book part"),
+        ("dataset", "dataset"),
+        ("dissertation", "thesis"),
+        ("editorial", "editorial"),
+        ("peer-review", "peer review"),
+        ("preprint", "article"),
+        ("report", "report"),
+        ("review", "review article"),
+        ("letter", "other"),
+        ("erratum", "other"),
+        ("other", "other"),
+    ],
+)
+def test_openalex_resource_type(openalex_type, expected):
+    assert importer.openalex_resource_type({"type": openalex_type}) == expected
+
+
+def test_openalex_resource_type_conference_paper():
+    """会議録に収録された論文は会議発表論文とする"""
+    work = {"type": "article", "primary_location": {"source": {"type": "conference"}}}
+    assert importer.openalex_resource_type(work) == "conference paper"
+    # 雑誌の論文は学術雑誌論文のまま
+    work["primary_location"]["source"]["type"] = "journal"
+    assert importer.openalex_resource_type(work) == "journal article"
+
+
+@pytest.mark.parametrize("openalex_type", ["unknown-type", None])
+def test_openalex_resource_type_unknown(openalex_type, caplog):
+    """対応する資源タイプがないタイプは other とし、警告を記録する"""
+    work = {"type": openalex_type, "doi": "https://doi.org/10.5555/z"}
+    assert importer.openalex_resource_type(work) == "other"
+    assert "https://doi.org/10.5555/zのタイプ" in caplog.text
+
+
+def test_openalex_resource_types_are_valid():
+    """変換後の資源タイプは、すべてスキーマとJPCOARスキーマのXMLで使用できる"""
+    for resource_type in [
+        *importer.OPENALEX_RESOURCE_TYPES.values(),
+        "conference paper",
+    ]:
+        assert resource_type in SCHEMA_RESOURCE_TYPES
+        assert jpcoar.resource_type_uri(resource_type) is not None
