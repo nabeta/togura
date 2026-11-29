@@ -1,6 +1,4 @@
 import datetime
-import glob
-import os
 import shutil
 from logging import DEBUG, getLogger
 from pathlib import Path
@@ -12,103 +10,137 @@ from ruamel.yaml import YAML
 
 from togura.config import Config
 
-
-def filename(url):
-    return os.path.basename(urlparse(url).path)
-
-
 logger = getLogger(__name__)
 logger.setLevel(DEBUG)
 
-if os.path.isdir(f"{Path.cwd()}/templates"):
-    template_dir = f"{Path.cwd()}/templates"
-else:
-    template_dir = f"{os.path.dirname(__file__)}/templates"
+# トップページ（index.html）に表示する最近の登録の件数
+RECENT_ENTRIES = 10
 
-env = Environment(loader=FileSystemLoader(template_dir, encoding="utf8"))
-env.filters["filename"] = filename
-env.globals["now"] = datetime.datetime.now(datetime.UTC)
-template_index = env.get_template("index.j2")
-template_index_page = env.get_template("index_page.j2")
-template_show = env.get_template("show.j2")
+
+def filename(url):
+    """URLのパスの最後の部分（ファイル名）"""
+    return Path(urlparse(url).path).name
+
+
+def template_dir() -> Path:
+    """テンプレートのフォルダ
+
+    実行時のフォルダに templates フォルダがあればそれを、なければToguraに含まれる
+    テンプレートを使用する
+    """
+    custom_dir = Path.cwd() / "templates"
+    if custom_dir.is_dir():
+        return custom_dir
+    return Path(__file__).parent / "templates"
+
+
+def create_environment(templates: Path) -> Environment:
+    """テンプレートを読み込むJinjaの環境を作成する"""
+    env = Environment(loader=FileSystemLoader(templates, encoding="utf8"))
+    env.filters["filename"] = filename
+    # 最終更新日として表示する日時
+    env.globals["now"] = datetime.datetime.now(datetime.UTC)
+    return env
+
+
+def entry_sort_key(path: Path):
+    """資料のフォルダを登録番号の数値の順に並べるためのキー
+
+    登録番号が数字でないフォルダは、登録番号のあるフォルダのあとに並べる
+    """
+    entry_id = path.name.split("_")[0]
+    if entry_id.isdigit():
+        return (1, int(entry_id), path.name)
+    return (0, 0, path.name)
+
+
+def entry_files(path: Path) -> list[str]:
+    """資料のフォルダのファイル名の一覧。メタデータのファイルと隠しファイルは除く"""
+    return sorted(
+        file.name
+        for file in path.iterdir()
+        if file.is_file()
+        and file.name != "jpcoar20.yaml"
+        and not file.name.startswith(".")
+    )
+
+
+def write_html(path: Path, html: str) -> None:
+    path.write_text(html, encoding="utf-8")
+    logger.debug(path)
 
 
 def generate(data_dir, output_dir, base_url, per_page=100):
-    """HTMLを作成する"""
+    """HTMLを作成する
+
+    資料ごとの詳細画面（<登録番号>/ro-crate-preview.html）、一覧ページ
+    （index1.html など）、トップページ（index.html）を出力し、画像ファイルをコピーする
+    """
+    data_dir = Path(data_dir)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
     conf = Config()
+    templates = template_dir()
+    env = create_environment(templates)
     yaml = YAML()
 
+    # 詳細画面を出力する。一覧は新しい順（登録番号の降順）とする
     entries = []
-    for path in sorted(glob.glob(f"{data_dir}/*"), key=os.path.basename, reverse=True):
-        files = []
-        for file in glob.glob(f"{path}/*"):
-            filename = os.path.basename(file)
-            if filename == "jpcoar20.yaml":
-                continue
-            else:
-                files.append(filename)
-
-        with open(f"{path}/jpcoar20.yaml", encoding="utf-8") as file:
+    paths = sorted(
+        (
+            path
+            for path in data_dir.iterdir()
+            if path.is_dir() and not path.name.startswith(".")
+        ),
+        key=entry_sort_key,
+        reverse=True,
+    )
+    for path in paths:
+        with open(path / "jpcoar20.yaml", encoding="utf-8") as file:
             entry = yaml.load(file)
 
-            # タイトルが空ならスキップ
-            if entry["title"] == []:
-                continue
+        # タイトルがなければスキップ
+        if not entry.get("title"):
+            logger.warning(f"{path}の資料はタイトルがないため、スキップしました")
+            continue
 
-            entry["id"] = os.path.basename(path).split("_")[0]
-            entries.append(entry)
-            os.makedirs(f"{output_dir}/{entry['id']}", exist_ok=True)
-            try:
-                with open(
-                    f"{output_dir}/{entry['id']}/ro-crate-preview.html",
-                    "w",
-                    encoding="utf-8",
-                ) as file:
-                    show_html = template_show.render(
-                        entry=entry,
-                        files=files,
-                        base_url=conf.base_url,
-                        site_name=conf.site_name,
-                    )
-                    file.write(show_html)
-                    logger.debug(f"{entry['id']}.html")
-            except FileNotFoundError:
-                logger.error(f"metadata not found in {data_dir}")
-                continue
+        entry["id"] = path.name.split("_")[0]
+        entries.append(entry)
+        (output_dir / entry["id"]).mkdir(parents=True, exist_ok=True)
+        write_html(
+            output_dir / entry["id"] / "ro-crate-preview.html",
+            env.get_template("show.j2").render(
+                entry=entry,
+                files=entry_files(path),
+                base_url=base_url,
+                site_name=conf.site_name,
+            ),
+        )
 
-    indexes = list(chunked(entries, per_page))
-    for i, index_entries in enumerate(indexes):
-        page = i + 1
+    # 一覧ページ（index1.html など）を出力する
+    pages = list(chunked(entries, per_page))
+    for page, page_entries in enumerate(pages, start=1):
+        write_html(
+            output_dir / f"index{page}.html",
+            env.get_template("index_page.j2").render(
+                entries=page_entries,
+                page=page,
+                per_page=per_page,
+                previous_page=page - 1 if page > 1 else None,
+                next_page=page + 1 if page < len(pages) else None,
+                site_name=conf.site_name,
+            ),
+        )
 
-        # ページ送りの情報を設定
-        previous_page = next_page = None
-        if page > 1:
-            previous_page = page - 1
-        if len(entries) > page * per_page:
-            next_page = page + 1
-
-        # 分割した一覧ページ（index1.htmlなど）を作成
-        index_page_html = template_index_page.render(
-            entries=index_entries,
-            page=page,
-            per_page=per_page,
-            previous_page=previous_page,
-            next_page=next_page,
+    # トップページ（index.html）を出力する。資料がなくても出力する
+    write_html(
+        output_dir / "index.html",
+        env.get_template("index.j2").render(
+            entries=entries[:RECENT_ENTRIES],
+            total_pages=len(pages),
             site_name=conf.site_name,
-        )
-        with open(f"{output_dir}/index{page}.html", "w", encoding="utf-8") as file:
-            file.write(index_page_html)
-            logger.debug(f"index{page}.html")
-
-        # index.htmlを生成。最近の登録10件を含む
-        index_html = template_index.render(
-            entries=entries[0:10], total_pages=len(indexes), site_name=conf.site_name
-        )
-        with open(f"{output_dir}/index.html", "w", encoding="utf-8") as file:
-            file.write(index_html)
-            logger.debug(f"{output_dir}/index.html")
-
-    # 画像ファイルをコピー
-    shutil.copytree(
-        f"{template_dir}/images", f"{output_dir}/images", dirs_exist_ok=True
+        ),
     )
+
+    # 画像ファイルをコピーする
+    shutil.copytree(templates / "images", output_dir / "images", dirs_exist_ok=True)

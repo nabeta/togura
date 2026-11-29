@@ -1,5 +1,139 @@
+import datetime
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
 from togura import html
 
 
 def test_filename():
     assert html.filename("https://example.jp/12345") == "12345"
+
+
+# --- html.generate ---
+
+BASE_URL = "https://repository.example.jp"
+SITE_NAME = "テストリポジトリ"
+
+
+class StubConfig:
+    site_name = SITE_NAME
+    base_url = "https://config.example.jp"
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    """資料のフォルダと出力先のフォルダ"""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(html, "Config", StubConfig)
+    data_dir = tmp_path / "work"
+    data_dir.mkdir()
+    return data_dir, tmp_path / "public"
+
+
+def add_entry(data_dir: Path, name: str, title: str | None = "タイトル") -> Path:
+    path = data_dir / name
+    path.mkdir()
+    content = f"title:\n- title: {title}\n  lang: ja\n" if title else ""
+    (path / "jpcoar20.yaml").write_text(content + "type: other\n", encoding="utf-8")
+    return path
+
+
+def entry_links(index_html: str) -> list[str]:
+    return re.findall(r'href="([^"]+)/ro-crate-preview.html"', index_html)
+
+
+def test_generate_orders_by_entry_id(site):
+    """一覧は登録番号の数値の降順（9 は 10・100 より後）"""
+    data_dir, output_dir = site
+    for name in ["9_a", "100_b", "10_c", "2_d"]:
+        add_entry(data_dir, name)
+    html.generate(data_dir, output_dir, BASE_URL, per_page=2)
+    index1 = (output_dir / "index1.html").read_text(encoding="utf-8")
+    index2 = (output_dir / "index2.html").read_text(encoding="utf-8")
+    assert entry_links(index1) == ["100", "10"]
+    assert entry_links(index2) == ["9", "2"]
+    top = (output_dir / "index.html").read_text(encoding="utf-8")
+    assert entry_links(top) == ["100", "10", "9", "2"]
+
+
+def test_generate_recent_entries(site):
+    """トップページには最近の登録10件を表示する"""
+    data_dir, output_dir = site
+    for i in range(1, 13):
+        add_entry(data_dir, f"{i}_entry")
+    html.generate(data_dir, output_dir, BASE_URL, per_page=5)
+    top = (output_dir / "index.html").read_text(encoding="utf-8")
+    assert entry_links(top) == [str(i) for i in range(12, 2, -1)]
+    assert sorted(p.name for p in output_dir.glob("index*.html")) == [
+        "index.html",
+        "index1.html",
+        "index2.html",
+        "index3.html",
+    ]
+
+
+def test_generate_without_entries(site):
+    """資料がなくても、トップページと画像ファイルを出力する"""
+    data_dir, output_dir = site
+    html.generate(data_dir, output_dir, BASE_URL)
+    assert (output_dir / "index.html").is_file()
+    assert (output_dir / "images" / "logo.png").is_file()
+    assert not (output_dir / "index1.html").exists()
+
+
+def test_generate_skips_entry_without_title(site):
+    """タイトルのない資料は、エラーにせずスキップする"""
+    data_dir, output_dir = site
+    add_entry(data_dir, "1_a")
+    add_entry(data_dir, "2_no_title", title=None)
+    html.generate(data_dir, output_dir, BASE_URL)
+    assert (output_dir / "1" / "ro-crate-preview.html").is_file()
+    assert not (output_dir / "2").exists()
+
+
+def test_generate_files_and_base_url(site):
+    """詳細画面のファイルは名前順で、隠しファイルとフォルダは除く。引数の base_url を使用する"""
+    data_dir, output_dir = site
+    path = add_entry(data_dir, "1_a")
+    (path / "b.pdf").write_bytes(b"%PDF")
+    (path / "a.csv").write_text("x", encoding="utf-8")
+    (path / ".DS_Store").write_bytes(b"\x00")
+    (path / "subdir").mkdir()
+    html.generate(data_dir, output_dir, BASE_URL)
+    show = (output_dir / "1" / "ro-crate-preview.html").read_text(encoding="utf-8")
+    assert re.findall(r'href="\./([^"]+)"', show) == ["a.csv", "b.pdf"]
+    assert f"{BASE_URL}/1/ro-crate-preview.html" in show
+    assert "config.example.jp" not in show
+
+
+def test_template_dir(tmp_path, monkeypatch):
+    """実行時のフォルダに templates があれば使用し、なければToguraのテンプレートを使用する"""
+    monkeypatch.chdir(tmp_path)
+    assert html.template_dir() == Path(html.__file__).parent / "templates"
+    (tmp_path / "templates").mkdir()
+    assert html.template_dir() == tmp_path / "templates"
+
+
+def test_generate_uses_custom_templates(site):
+    """テンプレートは、インポート時ではなく generate の実行時のフォルダから読み込む"""
+    data_dir, output_dir = site
+    shutil.copytree(
+        Path(html.__file__).parent / "templates", data_dir.parent / "templates"
+    )
+    (data_dir.parent / "templates" / "index.j2").write_text(
+        "カスタムのトップページ", encoding="utf-8"
+    )
+    html.generate(data_dir, output_dir, BASE_URL)
+    assert (output_dir / "index.html").read_text(encoding="utf-8") == (
+        "カスタムのトップページ"
+    )
+
+
+def test_now_is_set_when_generating():
+    """最終更新日は、インポート時ではなく環境を作成した時の日時"""
+    before = datetime.datetime.now(datetime.UTC)
+    env = html.create_environment(Path(html.__file__).parent / "templates")
+    assert before <= env.globals["now"] <= datetime.datetime.now(datetime.UTC)
