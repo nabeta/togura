@@ -293,7 +293,7 @@ def generate(entry, base_url):
                             "nameIdentifierURI": d_identifier["identifier"],
                         },
                     )
-                    name_identifier.text = name_identifier["identifier"]
+                    name_identifier.text = d_identifier["identifier"]
             # 権利者名
             # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.2
             if d.get("rights_holder_name"):
