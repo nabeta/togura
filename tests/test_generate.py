@@ -147,3 +147,45 @@ def test_warn_leading_zero_dirs_ignores_files(tmp_path, capsys):
     assert capsys.readouterr().err.splitlines() == [
         f"警告: フォルダ 01_bulletin {WARNING}"
     ]
+
+
+FILE_ERROR = "資料のファイルは資料ごとのフォルダの中に保存してください。"
+
+
+def test_generate_file_in_work(project):
+    """work フォルダにファイルがあればエラーを表示して終了する"""
+    add_work(project, "1_bulletin")
+    (project / "work" / "memo.txt").write_text("memo", encoding="utf-8")
+    (project / "work" / "2_paper.pdf").write_bytes(b"%PDF")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    # すべてのファイルを表示する
+    assert f"エラー: work フォルダにファイル 2_paper.pdf があります。{FILE_ERROR}" in (
+        result.output
+    )
+    assert f"エラー: work フォルダにファイル memo.txt があります。{FILE_ERROR}" in (
+        result.output
+    )
+    # 確認は出力の前に行う
+    assert not (project / "public" / "1").exists()
+
+
+def test_generate_file_in_work_before_entry_id_check(project):
+    """登録番号の書式のエラーより先に、ファイルのエラーを表示する"""
+    add_work(project, "1_bulletin")
+    (project / "work" / "memo.txt").write_text("memo", encoding="utf-8")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert FILE_ERROR in result.output
+    assert "の書式が正しくありません" not in result.output
+
+
+def test_generate_ignores_hidden_entries(project):
+    """.DS_Store などの隠しファイル・フォルダは対象外とする"""
+    add_work(project, "1_bulletin")
+    (project / "work" / ".DS_Store").write_bytes(b"\x00")
+    (project / "work" / ".hidden").mkdir()
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert FILE_ERROR not in result.output
+    assert (project / "public" / "1" / "jpcoar20.xml").is_file()
