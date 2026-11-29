@@ -1,5 +1,4 @@
 import math
-import os
 import re
 from logging import DEBUG, getLogger
 from pathlib import Path
@@ -19,55 +18,106 @@ logger = getLogger(__name__)
 logger.setLevel(DEBUG)
 
 
+# jpcoar20.yaml の先頭に記述する、VSCodeでのメタデータのチェックのための記述
+YAML_SCHEMA_HEADER = "# yaml-language-server: $schema=../../schema/jpcoar.json\n\n"
+
+
+class WorkIdFileError(ValueError):
+    """資料識別子一覧のExcelファイルの書式が正しくない場合のエラー"""
+
+
 def import_from_work_id(file):
-    yaml = YAML()
+    """資料識別子一覧のExcelファイルから、資料ごとのメタデータファイルを作成する
 
-    # Excelファイルを読み込み
-    df = pd.read_excel(file, index_col=0)
+    作成したメタデータファイルのパスの一覧を返す
+    """
+    # 登録番号は数値ではなくそのままの値で読み込む（空欄があると 1001.0 のようになるため）
+    df = pd.read_excel(file, dtype={"id": object})
+    missing_columns = {"id", "url"} - set(df.columns)
+    if missing_columns:
+        raise WorkIdFileError(
+            f"{file} に {'、'.join(sorted(missing_columns))} 列がありません。"
+        )
 
-    # OpenAlexのAPIキーを設定
-    api_key = Config().openalex_api_key
-    if api_key != "":
-        pyalex.config.api_key = api_key
-
-    for row in df.iterrows():
-        if row[0] is None:
+    configure_openalex()
+    work_dir = Path.cwd() / "work"
+    created = []
+    for entry_id, url in zip(df["id"], df["url"], strict=True):
+        entry_id = normalize_entry_id(entry_id)
+        if entry_id is None:
+            # 登録番号を記入していない行は対象外
             continue
-        if math.isnan(row[0]):
+        if not re.fullmatch(r"[0-9]+", entry_id):
+            logger.warning(
+                f"登録番号 {entry_id} は半角の数字ではないため、スキップしました"
+            )
             continue
 
-        # DOI以外のURLをスキップ
-        hostname = urlparse(row[1]["url"]).hostname
-        if hostname != "doi.org":
+        doi_url = doi_url_from_cell(url)
+        if doi_url is None:
+            logger.warning(
+                f"登録番号 {entry_id} の {url} はDOIではないため、スキップしました"
+            )
+            continue
+
+        # 作成済みのメタデータを上書きしない
+        existing = sorted(work_dir.glob(f"{entry_id}_*"))
+        if existing:
+            logger.warning(
+                f"登録番号 {entry_id} の資料はすでに {existing[0]} にあるため、スキップしました"
+            )
             continue
 
         # OpenAlexからメタデータを取得
         try:
-            work = Works()[row[1]["url"]]
+            work = Works()[doi_url]
         except HTTPError:
-            logger.error(f"{row[1]['url']}は見つかりませんでした")
+            logger.error(f"{doi_url}は見つかりませんでした")
             continue
 
-        title = re.sub(
-            r'[<>:"/\\|?*]', "_", " ".join(work["title"].splitlines())[:50]
-        ).strip()
-        dir_name = f"{Path.cwd()}/work/{row[0]}_{title}"
-        os.makedirs(dir_name, exist_ok=True)
+        created.append(write_entry(work_dir, entry_id, generate_entry(work)))
 
-        entry = generate_entry(row, work, dir_name)
+    return created
 
-        # メタデータの作成
-        with open(f"{dir_name}/jpcoar20.yaml", "w", encoding="utf-8") as file:
-            yaml.dump(entry, file)
 
-        with open(f"{dir_name}/jpcoar20.yaml", "r+", encoding="utf-8") as file:
-            content = file.read()
-            file.seek(0, 0)
-            file.write(
-                "# yaml-language-server: $schema=../../schema/jpcoar.json\n\n" + content
-            )
+def normalize_entry_id(value):
+    """Excelのセルの値から登録番号の文字列を取り出す。空欄なら None を返す"""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return None
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    text = str(value).strip()
+    return text or None
 
-        logger.debug(f"created {dir_name}/jpcoar20.yaml")
+
+def doi_url_from_cell(value):
+    """ExcelのセルのURLがDOIであれば、https://doi.org/ で始まるURLを返す"""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if urlparse(text).hostname in ("doi.org", "dx.doi.org") or text.startswith("10."):
+        return normalize_doi_url(text)
+    return None
+
+
+def dir_title(title):
+    """フォルダ名に使用するため、タイトルの改行と使用できない文字を置き換え、先頭50文字にする"""
+    if not title:
+        return "__title_is_blank__"
+    return re.sub(r'[<>:"/\\|?*]', "_", " ".join(title.splitlines())[:50]).strip()
+
+
+def write_entry(work_dir, entry_id, entry):
+    """資料のフォルダを作成し、jpcoar20.yaml を書き出す。書き出したファイルのパスを返す"""
+    title = entry["title"][0]["title"] if entry.get("title") else None
+    dir_path = work_dir / f"{entry_id}_{dir_title(title)}"
+    dir_path.mkdir(parents=True, exist_ok=True)
+    path = dir_path / "jpcoar20.yaml"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(YAML_SCHEMA_HEADER)
+        YAML().dump(entry, f)
+    logger.debug(f"created {path}")
+    return path
 
 
 # 資料識別子一覧のExcelファイルの列。work-file import でもこの列を読み込む
@@ -191,74 +241,77 @@ def fetch_cinii_work(url):
     return work_row(url, publication_year=publication_year, title=title)
 
 
-def generate_entry(row, work, dir_name):
+def generate_entry(work):
+    """OpenAlexの書誌情報から jpcoar20.yaml の内容を作成する"""
     entry = {
-        "title": [
-            {
-                "title": work["title"],
-            },
-        ],
-        "type": work["type"],
-        "identifier": [work["doi"]],
+        "title": [{"title": work["title"]}] if work.get("title") else [],
+        "type": work.get("type"),
+        "identifier": [work["doi"]] if work.get("doi") else [],
     }
 
     # 著者
     entry["creator"] = []
-    for author in work["authorships"]:
-        creator = {"creator_name": [{"name": author["author"]["display_name"]}]}
-        if author["author"].get("orcid"):
+    for authorship in work.get("authorships") or []:
+        author = authorship.get("author") or {}
+        if not author.get("display_name"):
+            continue
+        creator = {"creator_name": [{"name": author["display_name"]}]}
+        if author.get("orcid"):
             creator["name_identifier"] = [
-                {
-                    "identifier_scheme": "ORCID",
-                    "identifier": author["author"]["orcid"],
-                }
+                {"identifier_scheme": "ORCID", "identifier": author["orcid"]}
             ]
         entry["creator"].append(creator)
 
     # アクセス権
-    if work["open_access"].get("is_oa"):
+    if (work.get("open_access") or {}).get("is_oa"):
         entry["access_rights"] = "open access"
     else:
         entry["access_rights"] = "restricted access"
 
+    primary_location = work.get("primary_location") or {}
+    source = primary_location.get("source") or {}
+
     # 権利情報
-    if work["primary_location"].get("license_id"):
-        entry["rights"] = [{"rights": work["primary_location"]["license"]}]
+    if primary_location.get("license_id") and primary_location.get("license"):
+        entry["rights"] = [{"rights": primary_location["license"]}]
 
     # 出版者
-    if work["primary_location"].get("source"):
-        entry["publisher"] = [
-            {"publisher": work["primary_location"]["source"]["host_organization_name"]}
-        ]
+    if source.get("host_organization_name"):
+        entry["publisher"] = [{"publisher": source["host_organization_name"]}]
 
     # 日付
-    if work["publication_date"]:
+    if work.get("publication_date"):
         entry["date"] = [{"date": work["publication_date"], "date_type": "Issued"}]
-    elif work["publication_year"]:
+    elif work.get("publication_year"):
         entry["date"] = [{"date": work["publication_year"], "date_type": "Issued"}]
 
     # 言語
-    if work["language"]:
-        entry["language"] = [iso639.Language.from_part1(work["language"]).part3]
+    if work.get("language"):
+        try:
+            entry["language"] = [iso639.Language.from_part1(work["language"]).part3]
+        except iso639.LanguageNotFoundError:
+            logger.warning(
+                f"{work.get('doi')}の言語 {work['language']} を変換できませんでした"
+            )
 
     # 収録物
-    if work["primary_location"].get("source"):
-        entry["source_title"] = [
-            {"source_title": work["primary_location"]["source"]["display_name"]}
+    if source.get("display_name"):
+        entry["source_title"] = [{"source_title": source["display_name"]}]
+    if source.get("issn"):
+        entry["source_identifier"] = [
+            {"identifier_type": "ISSN", "identifier": issn} for issn in source["issn"]
         ]
 
-        if work["primary_location"]["source"].get("issn"):
-            entry["source_identifier"] = []
-            for issn in work["primary_location"]["source"]["issn"]:
-                source_identifier = {"identifier_type": "ISSN", "identifier": issn}
-                entry["source_identifier"].append(source_identifier)
-
-    # 巻号
-    if work["biblio"]:
-        entry["volume"] = work["biblio"]["volume"]
-        entry["issue"] = work["biblio"]["issue"]
-        entry["page_start"] = work["biblio"]["first_page"]
-        entry["page_end"] = work["biblio"]["last_page"]
+    # 巻号・ページ。値がない項目は出力しない
+    biblio = work.get("biblio") or {}
+    for key, biblio_key in [
+        ("volume", "volume"),
+        ("issue", "issue"),
+        ("page_start", "first_page"),
+        ("page_end", "last_page"),
+    ]:
+        if biblio.get(biblio_key):
+            entry[key] = str(biblio[biblio_key])
 
     return entry
 
