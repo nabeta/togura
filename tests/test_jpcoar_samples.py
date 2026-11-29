@@ -119,9 +119,6 @@ def test_file_label(name):
     assert uri.get("objectType") == "fulltext"
 
 
-@pytest.mark.skip(
-    reason="サンプルYAMLの権利情報（rights）がサンプルXMLと一致していないため"
-)
 def test_whole_document_matches_sample(name):
     """生成したXMLがサンプルXMLと一致する"""
     actual = generate_xml(name)
