@@ -136,6 +136,18 @@ def entry_id_of(path: Path) -> str:
     return path.name.split("_")[0]
 
 
+def check_work_files(paths: list[Path]) -> None:
+    """work フォルダにフォルダ以外のファイルがあれば、エラーを表示して終了する"""
+    files = [path for path in paths if not path.is_dir()]
+    if files:
+        for path in files:
+            typer.echo(
+                f"エラー: work フォルダにファイル {path.name} があります。資料のファイルは資料ごとのフォルダの中に保存してください。",
+                err=True,
+            )
+        raise typer.Exit(code=1)
+
+
 def check_entry_ids(paths: list[Path]) -> None:
     """登録番号の書式と重複を確認し、問題があればエラーを表示して終了する"""
     for path in paths:
@@ -181,8 +193,10 @@ def generate():
     base_url = Config().base_url
     yaml = YAML()
 
-    paths = sorted(data_dir.glob("*"))
-    # 出力を始める前に、すべての資料の登録番号を確認する
+    # .DS_Store などの隠しファイルは対象外とする（html.generate と同じ）
+    paths = sorted(path for path in data_dir.glob("*") if not path.name.startswith("."))
+    # 出力を始める前に、work フォルダの中身とすべての資料の登録番号を確認する
+    check_work_files(paths)
     check_entry_ids(paths)
     warn_leading_zero_dirs(paths)
 
