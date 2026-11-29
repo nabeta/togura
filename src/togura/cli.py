@@ -1,4 +1,4 @@
-import glob
+import calendar
 import re
 import shutil
 import xml.etree.ElementTree as ET
@@ -262,7 +262,51 @@ def migrate(
     typer.Exit(code=0)
 
 
-# エンバーゴ期間が終了している資料の一覧を出力する
+def parse_w3cdtf(value) -> date | None:
+    """W3CDTF形式の日付を date に変換する。変換できなければ None を返す
+
+    年のみ（YYYY）、年月のみ（YYYY-MM）の場合は、その期間の最終日とする
+    """
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    try:
+        if re.fullmatch(r"[0-9]{4}", text):
+            return date(int(text), 12, 31)
+        if match := re.fullmatch(r"([0-9]{4})-([0-9]{2})", text):
+            year, month = int(match[1]), int(match[2])
+            return date(year, month, calendar.monthrange(year, month)[1])
+        # 時刻があれば日付の部分のみを使用する
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
+def embargo_end_date(entry, file: Path):
+    """利用可能日（date_type が Available の日付）のうち、最も遅いものを返す
+
+    (変換した日付, YAMLに記述された値) の組を返し、利用可能日がなければ None を返す。
+    変換できない日付は警告を表示して無視する
+    """
+    available_dates = []
+    for d in entry.get("date") or []:
+        if d.get("date_type") != "Available":
+            continue
+        parsed = parse_w3cdtf(d.get("date"))
+        if parsed is None:
+            typer.echo(
+                f"警告: 利用可能日 {d.get('date')} を日付として読み込めませんでした。{file}",
+                err=True,
+            )
+            continue
+        available_dates.append((parsed, d["date"]))
+    if not available_dates:
+        return None
+    return max(available_dates, key=lambda item: item[0])
+
+
 @app.command()
 def check_expired_embargo(
     work_dir: str = typer.Option(
@@ -277,25 +321,31 @@ def check_expired_embargo(
     """
     エンバーゴ期間が終了している資料を出力します。
     """
+    work_path = Path(work_dir)
+    if not work_path.is_dir():
+        typer.echo(f"エラー: フォルダ {work_dir} がありません。", err=True)
+        raise typer.Exit(code=1)
+
     yaml = YAML()
     yaml.preserve_quotes = True
-    for file in glob.glob(f"{work_dir}/*/jpcoar20.yaml"):
-        with open(file, "r+", encoding="utf-8") as f:
+    today = date.today()
+    for file in sorted(work_path.glob("*/jpcoar20.yaml")):
+        with open(file, encoding="utf-8") as f:
             entry = yaml.load(f)
-            if entry.get("access_rights") == "embargoed access" and entry.get("date"):
-                for d in entry["date"]:
-                    if d["date_type"] == "Available" and d["date"] <= date.today():
-                        typer.echo(f"{d['date']}\t{file}")
-                        if update is True:
-                            entry["access_rights"] = "open access"
-                            f.truncate(0)
-                            f.seek(0)
-                            yaml.dump(entry, f)
-                            logger.debug(
-                                f"{file}のdcterms:accessRightsをopen accessに変更しました"
-                            )
+        if entry.get("access_rights") != "embargoed access":
+            continue
 
-    typer.Exit(code=0)
+        # 利用可能日が複数ある場合は、最も遅い日を過ぎていればエンバーゴ期間の終了とする
+        end_date = embargo_end_date(entry, file)
+        if end_date is None or end_date[0] > today:
+            continue
+
+        typer.echo(f"{end_date[1]}\t{file}")
+        if update:
+            entry["access_rights"] = "open access"
+            with open(file, "w", encoding="utf-8") as f:
+                yaml.dump(entry, f)
+            logger.debug(f"{file}のdcterms:accessRightsをopen accessに変更しました")
 
 
 class ValidateFormat(str, Enum):
