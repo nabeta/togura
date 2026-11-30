@@ -810,7 +810,9 @@ def add_contributor(entry, root):
                 )
                 elem_contributor_alternative.text = contributor_alternative["name"]
                 if contributor_alternative.get("lang") is not None:
-                    elem_contributor_alternative.set("xml:lang", given_name["lang"])
+                    elem_contributor_alternative.set(
+                        "xml:lang", contributor_alternative["lang"]
+                    )
 
         # 寄与者所属
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/4-.6
@@ -922,13 +924,15 @@ def add_geo_location(entry, root):
             geo_location_point_longitude = ET.SubElement(
                 geo_location_point, ET.QName(ns["datacite"], "pointLongitude")
             )
-            geo_location_point_longitude.text = d["geo_location_point"][
-                "point_longitude"
-            ]
+            geo_location_point_longitude.text = str(
+                d["geo_location_point"]["point_longitude"]
+            )
             geo_location_point_latitude = ET.SubElement(
                 geo_location_point, ET.QName(ns["datacite"], "pointLatitude")
             )
-            geo_location_point_latitude.text = d["geo_location_point"]["point_latitude"]
+            geo_location_point_latitude.text = str(
+                d["geo_location_point"]["point_latitude"]
+            )
 
         # 位置情報（空間）
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/22-.2

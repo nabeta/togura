@@ -189,3 +189,45 @@ def test_generate_jpcoar_publisher_optional_items(jpcoar_publisher):
     root = jpcoar.generate(entry, "https://togura.example.jp")
     [publisher] = root.findall("jpcoar:publisher", {"jpcoar": jpcoar.ns["jpcoar"]})
     assert len(publisher) == sum(len(v) for v in jpcoar_publisher.values())
+
+
+def test_generate_geo_location_point():
+    """位置情報（点）の数値の経度・緯度が出力される"""
+    entry = {
+        "id": 1,
+        "title": [{"title": "位置情報のテスト", "lang": "ja"}],
+        "type": "dataset",
+        "geo_location": [
+            {"geo_location_point": {"point_longitude": 139.7, "point_latitude": 35.6}}
+        ],
+    }
+    root = jpcoar.generate(entry, "https://togura.example.jp")
+    ET.tostring(root, encoding="unicode")
+
+    ns = {"datacite": jpcoar.ns["datacite"]}
+    point = root.find("datacite:geoLocation/datacite:geoLocationPoint", ns)
+    assert point.findtext("datacite:pointLongitude", namespaces=ns) == "139.7"
+    assert point.findtext("datacite:pointLatitude", namespaces=ns) == "35.6"
+
+
+@pytest.mark.parametrize(
+    "given_name", [None, [{"name": "浩介", "lang": "ja"}]], ids=["none", "ja"]
+)
+def test_generate_contributor_alternative_lang(given_name):
+    """寄与者別名の言語は、寄与者名ではなく寄与者別名の言語が出力される"""
+    contributor = {"contributor_alternative": [{"name": "Tanabe", "lang": "en"}]}
+    if given_name is not None:
+        contributor["given_name"] = given_name
+    entry = {
+        "id": 1,
+        "title": [{"title": "寄与者のテスト", "lang": "ja"}],
+        "type": "dataset",
+        "contributor": [contributor],
+    }
+    root = jpcoar.generate(entry, "https://togura.example.jp")
+
+    [alternative] = root.findall(
+        "jpcoar:contributor/jpcoar:contributorAlternative",
+        {"jpcoar": jpcoar.ns["jpcoar"]},
+    )
+    assert (alternative.get("xml:lang"), alternative.text) == ("en", "Tanabe")
