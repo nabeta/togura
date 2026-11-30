@@ -1,5 +1,6 @@
 """ro_crate.py のテスト"""
 
+import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -413,3 +414,97 @@ def test_sha256_of_empty_file(tmp_path):
     path = tmp_path / "empty.txt"
     path.write_bytes(b"")
     assert ro_crate.sha256_of(path) == hashlib.sha256(b"").hexdigest()
+
+
+# --- 作成日・更新日、言語、アクセス権 ---
+
+
+def test_date_created_and_modified(tmp_path, monkeypatch):
+    """作成日は最も早い Created、更新日は最も遅い Updated とする"""
+    root = generate_graph(
+        tmp_path,
+        monkeypatch,
+        date=[
+            {"date": "2015-07-01", "date_type": "Issued"},
+            {"date": "2014-01-01", "date_type": "Created"},
+            {"date": "2013-06", "date_type": "Created"},
+            {"date": "2015-09-29", "date_type": "Updated"},
+            {"date": "2016", "date_type": "Updated"},
+        ],
+    )["./"]
+    assert root["dateCreated"] == "2013-06"
+    assert root["dateModified"] == "2016"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2014-01-01", "2014-01-01"),
+        ("2014-01", "2014-01"),
+        ("2014", "2014"),
+        (datetime.date(2014, 1, 1), "2014-01-01"),
+        (datetime.datetime(2014, 1, 1, 10, 0), "2014-01-01"),
+        ("1777/1830", None),
+        ("2014-02-30", None),
+        ("2014-13", None),
+        ("安永6", None),
+    ],
+)
+def test_iso_date(value, expected):
+    assert ro_crate.iso_date(value) == expected
+
+
+def test_dates_not_iso(tmp_path, monkeypatch, caplog):
+    """ISO 8601の日付でない作成日・更新日は、警告を記録して出力しない"""
+    root = generate_graph(
+        tmp_path,
+        monkeypatch,
+        date=[
+            {"date": "1777/1830", "date_type": "Created"},
+            {"date": "2014-02-30", "date_type": "Updated"},
+        ],
+    )["./"]
+    assert "dateCreated" not in root
+    assert "dateModified" not in root
+    assert "1777/1830" in caplog.text
+
+
+def test_without_created_and_updated(tmp_path, monkeypatch):
+    root = generate_graph(
+        tmp_path, monkeypatch, date=[{"date": "2015-07-01", "date_type": "Issued"}]
+    )["./"]
+    assert "dateCreated" not in root
+    assert "dateModified" not in root
+
+
+@pytest.mark.parametrize(
+    ("languages", "expected"),
+    [
+        (["jpn"], "ja"),
+        (["eng", "jpn"], ["en", "ja"]),
+        # 2文字の言語コードがない言語は、3文字の言語コードのまま
+        (["ain"], "ain"),
+        # 同じ言語は1回だけ
+        (["jpn", "jpn"], "ja"),
+    ],
+)
+def test_in_language(tmp_path, monkeypatch, languages, expected):
+    """言語は inLanguage にBCP 47の言語タグで出力する"""
+    root = generate_graph(tmp_path, monkeypatch, language=languages)["./"]
+    assert root["inLanguage"] == expected
+
+
+@pytest.mark.parametrize(
+    "access_rights",
+    ["open access", "embargoed access", "restricted access", "metadata only access"],
+)
+def test_conditions_of_access(tmp_path, monkeypatch, access_rights):
+    """アクセス権は conditionsOfAccess に出力する"""
+    root = generate_graph(tmp_path, monkeypatch, access_rights=access_rights)["./"]
+    assert root["conditionsOfAccess"] == access_rights
+
+
+def test_without_language_and_access_rights(tmp_path, monkeypatch):
+    root = generate_graph(tmp_path, monkeypatch)["./"]
+    assert "inLanguage" not in root
+    assert "conditionsOfAccess" not in root
