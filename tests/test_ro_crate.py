@@ -1,6 +1,8 @@
 """ro_crate.py のテスト"""
 
+import hashlib
 import json
+from pathlib import Path
 
 import pytest
 from ruamel.yaml import YAML
@@ -357,3 +359,57 @@ def test_without_publisher(tmp_path, monkeypatch, fields):
     graph = generate_graph(tmp_path, monkeypatch, **fields)
     assert "publisher" not in graph["./"]
     assert not [i for i in graph.values() if i.get("@type") == "Organization"]
+
+
+# --- ファイルのSHA-256 ---
+
+
+def file_sha256(path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def test_files_have_sha256(tmp_path, monkeypatch):
+    """資料のファイルと jpcoar20.xml に、SHA-256のハッシュ値と大きさを出力する"""
+    monkeypatch.chdir(tmp_path)
+    entry = {
+        "title": [{"title": "ハッシュ値のテスト", "lang": "ja"}],
+        "type": "dataset",
+    }
+    data_dir = tmp_path / "work" / "1_test"
+    data_dir.mkdir(parents=True)
+    with open(data_dir / "jpcoar20.yaml", "w", encoding="utf-8") as f:
+        YAML().dump(entry, f)
+    (data_dir / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (data_dir / "paper.pdf").write_bytes(b"%PDF-1.7\n" + bytes(range(256)) * 100)
+    entry["id"] = "1"
+    ro_crate.generate(
+        str(data_dir), str(tmp_path / "public"), jpcoar.generate(entry, BASE_URL)
+    )
+
+    crate_dir = tmp_path / "public" / "1"
+    graph = {
+        item["@id"]: item
+        for item in json.loads(
+            (crate_dir / "ro-crate-metadata.json").read_text(encoding="utf-8")
+        )["@graph"]
+    }
+    for name in ["data.csv", "paper.pdf", "jpcoar20.xml"]:
+        # 出力したRO-Crateのファイルと一致する
+        assert graph[name]["sha256"] == file_sha256(crate_dir / name), name
+        assert graph[name]["contentSize"] == str((crate_dir / name).stat().st_size)
+    # jpcoar20.yaml はRO-Crateに含めない
+    assert "jpcoar20.yaml" not in graph
+
+
+def test_sha256_of_large_file(tmp_path):
+    """ファイルを分割して読み込んでも、ハッシュ値は同じ"""
+    path = tmp_path / "large.bin"
+    path.write_bytes(bytes(range(256)) * 5000)
+    assert ro_crate.sha256_of(path, chunk_size=1000) == file_sha256(path)
+    assert ro_crate.sha256_of(path) == file_sha256(path)
+
+
+def test_sha256_of_empty_file(tmp_path):
+    path = tmp_path / "empty.txt"
+    path.write_bytes(b"")
+    assert ro_crate.sha256_of(path) == hashlib.sha256(b"").hexdigest()
