@@ -508,3 +508,65 @@ def test_without_language_and_access_rights(tmp_path, monkeypatch):
     root = generate_graph(tmp_path, monkeypatch)["./"]
     assert "inLanguage" not in root
     assert "conditionsOfAccess" not in root
+
+
+# --- 発行日（datePublished） ---
+
+
+@pytest.mark.parametrize(
+    ("dates", "date_granted", "expected"),
+    [
+        ([{"date": "2015-07-01", "date_type": "Issued"}], None, "2015-07-01"),
+        # Issued が複数あれば最も早い日
+        (
+            [
+                {"date": "2016-04-01", "date_type": "Issued"},
+                {"date": "2015-07", "date_type": "Issued"},
+            ],
+            None,
+            "2015-07",
+        ),
+        # 日付の範囲は開始日
+        ([{"date": "1777/1830", "date_type": "Issued"}], None, "1777"),
+        (
+            [{"date": datetime.date(2015, 7, 1), "date_type": "Issued"}],
+            None,
+            "2015-07-01",
+        ),
+        # Issued 以外の日付は使用しない
+        ([{"date": "2014-01-01", "date_type": "Created"}], None, None),
+        # Issued がなければ学位授与年月日
+        ([], datetime.date(2017, 3, 25), "2017-03-25"),
+        ([{"date": "安永6", "date_type": "Issued"}], "2017-03-25", "2017-03-25"),
+        ([], None, None),
+    ],
+)
+def test_date_published(dates, date_granted, expected):
+    assert ro_crate.date_published(dates, date_granted) == expected
+
+
+def test_date_published_from_issued(tmp_path, monkeypatch):
+    """datePublished は、出力した日時ではなく資料の発行日とする"""
+    root = generate_graph(
+        tmp_path,
+        monkeypatch,
+        date=[
+            {"date": "2014-01-01", "date_type": "Created"},
+            {"date": "2015-07-01", "date_type": "Issued"},
+        ],
+    )["./"]
+    assert root["datePublished"] == "2015-07-01"
+
+
+def test_date_published_without_issued(tmp_path, monkeypatch, caplog):
+    """発行日がなければ、RO-Crateで必須のため出力した日時とし、警告を記録する"""
+    before = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
+    root = generate_graph(tmp_path, monkeypatch)["./"]
+    published = datetime.datetime.fromisoformat(root["datePublished"])
+    assert published >= before
+    assert "datePublished は出力した日時になります" in caplog.text
+
+
+def test_date_published_from_date_granted(tmp_path, monkeypatch):
+    root = generate_graph(tmp_path, monkeypatch, date_granted="2017-03-25")["./"]
+    assert root["datePublished"] == "2017-03-25"
