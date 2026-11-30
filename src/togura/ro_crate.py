@@ -1,11 +1,14 @@
+import datetime
 import glob
 import hashlib
 import mimetypes
 import os
+import re
 import tempfile
 import xml.etree.ElementTree as ET
 from logging import DEBUG, getLogger
 
+import iso639
 from rocrate.model.contextentity import ContextEntity
 from rocrate.model.person import Person
 from rocrate.rocrate import ROCrate
@@ -53,6 +56,11 @@ def generate(data_dir, output_dir, root):
 
     # 出版者を追加し、ルートデータセットの publisher から参照する
     add_publishers(crate, entry.get("jpcoar_publisher"), entry.get("publisher"))
+
+    # 作成日・更新日、言語、アクセス権を、ルートデータセットに追加する
+    add_dates(crate, entry.get("date"))
+    add_languages(crate, entry.get("language"))
+    add_access_rights(crate, entry.get("access_rights"))
 
     # JPCOARスキーマのXMLファイルを追加
     with tempfile.TemporaryDirectory() as tempdir:
@@ -215,3 +223,73 @@ def add_publishers(crate, jpcoar_publishers, publishers):
         if name not in used_names:
             add_organization(crate, [name])
             used_names.add(name)
+
+
+def iso_date(value):
+    """日付をISO 8601の文字列（YYYY、YYYY-MM、YYYY-MM-DD）にする
+
+    日付の範囲（1777/1830 など）や読み込めない値の場合は None を返す
+    """
+    if isinstance(value, datetime.datetime):
+        return value.date().isoformat()
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    text = str(value).strip()
+    if re.fullmatch(r"[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?", text):
+        try:
+            year, month, day = (text.split("-") + ["1", "1"])[:3]
+            datetime.date(int(year), int(month), int(day))
+        except ValueError:
+            return None
+        return text
+    return None
+
+
+def add_dates(crate, dates):
+    """日付の種類が Created・Updated の日付を、dateCreated・dateModified とする
+
+    作成日が複数あれば最も早い日、更新日が複数あれば最も遅い日とする。
+    ISO 8601の日付として出力できない日付は、警告を記録して出力しない
+    """
+    values = {"Created": [], "Updated": []}
+    for date in dates or []:
+        date_type = date.get("date_type")
+        if date_type not in values:
+            continue
+        value = iso_date(date.get("date"))
+        if value is None:
+            logger.warning(
+                f"日付 {date.get('date')} はISO 8601の日付ではないため、RO-Crateに出力しませんでした"
+            )
+            continue
+        values[date_type].append(value)
+    # YYYY、YYYY-MM、YYYY-MM-DD は、文字列の順序で日付の順序になる
+    if values["Created"]:
+        crate.root_dataset["dateCreated"] = min(values["Created"])
+    if values["Updated"]:
+        crate.root_dataset["dateModified"] = max(values["Updated"])
+
+
+def language_tag(code):
+    """ISO 639-3の言語コード（jpn など）を、BCP 47の言語タグ（ja など）にする
+
+    2文字の言語コードがない言語は、3文字の言語コードのままとする
+    """
+    code = str(code).strip()
+    try:
+        return iso639.Language.match(code).part1 or code
+    except iso639.LanguageNotFoundError:
+        return code
+
+
+def add_languages(crate, languages):
+    """言語をルートデータセットの inLanguage とする。1件の場合は文字列、2件以上はリスト"""
+    tags = list(dict.fromkeys(language_tag(code) for code in languages or [] if code))
+    for tag in tags:
+        crate.root_dataset.append_to("inLanguage", tag, compact=True)
+
+
+def add_access_rights(crate, access_rights):
+    """アクセス権（open access など）をルートデータセットの conditionsOfAccess とする"""
+    if access_rights:
+        crate.root_dataset["conditionsOfAccess"] = str(access_rights)
