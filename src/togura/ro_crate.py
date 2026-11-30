@@ -1,4 +1,5 @@
 import glob
+import hashlib
 import mimetypes
 import os
 import tempfile
@@ -36,6 +37,7 @@ def generate(data_dir, output_dir, root):
             properties={
                 "contentSize": str(os.path.getsize(file)),
                 "encodingFormat": mimetypes.guess_type(file)[0],
+                "sha256": sha256_of(file),
             },
         )
 
@@ -57,19 +59,34 @@ def generate(data_dir, output_dir, root):
         with open(f"{tempdir}/jpcoar20.xml", "w", encoding="utf-8") as xml_file:
             ET.indent(root, space="\t", level=0)
             xml_file.write(ET.tostring(root, encoding="unicode", xml_declaration=True))
-            xml_file.seek(0)
+            # ファイルの大きさとハッシュ値を求める前に、書き込みを完了させる
+            xml_file.flush()
             crate.add_file(
                 xml_file.name,
                 dest_path="jpcoar20.xml",
                 properties={
                     "contentSize": str(os.path.getsize(xml_file.name)),
                     "encodingFormat": "application/xml",
+                    "sha256": sha256_of(xml_file.name),
                 },
             )
 
         # ディレクトリを出力
         crate_dir = os.path.join(output_dir, entry_id)
         crate.write(crate_dir)
+
+
+def sha256_of(path, chunk_size=1024 * 1024):
+    """ファイルのSHA-256のハッシュ値（16進数の文字列）
+
+    RO-Crate 1.3のJSON-LDのコンテキストでは、sha256 は http://schema.org/sha256 と定義されている。
+    大きなファイルでもメモリを使いすぎないよう、分割して読み込む
+    """
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        while chunk := file.read(chunk_size):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def orcid_of(person):
