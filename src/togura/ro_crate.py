@@ -59,6 +59,7 @@ def generate(data_dir, output_dir, root):
 
     # 作成日・更新日、言語、アクセス権を、ルートデータセットに追加する
     add_dates(crate, entry.get("date"))
+    set_date_published(crate, entry.get("date"), entry.get("date_granted"))
     add_languages(crate, entry.get("language"))
     add_access_rights(crate, entry.get("access_rights"))
 
@@ -268,6 +269,46 @@ def add_dates(crate, dates):
         crate.root_dataset["dateCreated"] = min(values["Created"])
     if values["Updated"]:
         crate.root_dataset["dateModified"] = max(values["Updated"])
+
+
+def date_published(dates, date_granted=None):
+    """資料の発行日を、RO-Crateの datePublished に使用するISO 8601の日付で返す
+
+    1. 日付の種類が Issued の日付（複数あれば最も早い日）。日付の範囲（1777/1830 など）
+       の場合は、開始日とする
+    2. 学位授与年月日（date_granted）
+    どちらもなければ None を返す
+    """
+    issued = []
+    for date in dates or []:
+        if date.get("date_type") != "Issued":
+            continue
+        value = date.get("date")
+        # 日付の範囲は開始日とする
+        if isinstance(value, str) and "/" in value:
+            value = value.split("/")[0]
+        if iso := iso_date(value):
+            issued.append(iso)
+    if issued:
+        return min(issued)
+    if date_granted is not None:
+        return iso_date(date_granted)
+    return None
+
+
+def set_date_published(crate, dates, date_granted=None):
+    """ルートデータセットの datePublished を、資料の発行日とする
+
+    ro-crate-py は datePublished に実行日時を設定するため、資料の発行日で置き換える。
+    発行日がわからない場合は、RO-Crateで必須のため実行日時のままとし、警告を記録する
+    """
+    value = date_published(dates, date_granted)
+    if value is None:
+        logger.warning(
+            "発行日（Issued）がないため、RO-Crateの datePublished は出力した日時になります"
+        )
+        return
+    crate.root_dataset["datePublished"] = value
 
 
 def language_tag(code):
