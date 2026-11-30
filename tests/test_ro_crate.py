@@ -570,3 +570,69 @@ def test_date_published_without_issued(tmp_path, monkeypatch, caplog):
 def test_date_published_from_date_granted(tmp_path, monkeypatch):
     root = generate_graph(tmp_path, monkeypatch, date_granted="2017-03-25")["./"]
     assert root["datePublished"] == "2017-03-25"
+
+
+# --- ページ・大きさ ---
+
+
+def test_pages(tmp_path, monkeypatch):
+    """開始ページ・終了ページは文字列、ページ数は整数で出力する"""
+    root = generate_graph(
+        tmp_path, monkeypatch, page_start="34", page_end="57", num_pages=24
+    )["./"]
+    assert root["pageStart"] == "34"
+    assert root["pageEnd"] == "57"
+    assert root["numberOfPages"] == 24
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        # 数字でないページはそのまま
+        (
+            {"page_start": "iv", "page_end": "e123"},
+            {"pageStart": "iv", "pageEnd": "e123"},
+        ),
+        # 文字列のページ数は整数にする
+        ({"num_pages": "24"}, {"numberOfPages": 24}),
+        ({"page_start": "1"}, {"pageStart": "1"}),
+    ],
+)
+def test_pages_values(tmp_path, monkeypatch, fields, expected):
+    root = generate_graph(tmp_path, monkeypatch, **fields)["./"]
+    assert {
+        k: root[k] for k in ["pageStart", "pageEnd", "numberOfPages"] if k in root
+    } == expected
+
+
+def test_num_pages_not_integer(tmp_path, monkeypatch, caplog):
+    """整数にできないページ数は、警告を記録して出力しない"""
+    root = generate_graph(tmp_path, monkeypatch, num_pages="約300")["./"]
+    assert "numberOfPages" not in root
+    assert "ページ数 約300 は整数ではない" in caplog.text
+
+
+def test_extent(tmp_path, monkeypatch):
+    """大きさは materialExtent に出力する。重複と空の値は除く"""
+    root = generate_graph(
+        tmp_path,
+        monkeypatch,
+        extent=[
+            {"extent": "34冊 ; 25.1×17.7cm", "lang": "ja"},
+            {"extent": "34 vols.", "lang": "en"},
+            {"extent": "34冊 ; 25.1×17.7cm", "lang": "ja"},
+            {"extent": "", "lang": "ja"},
+        ],
+    )["./"]
+    assert root["materialExtent"] == ["34冊 ; 25.1×17.7cm", "34 vols."]
+
+
+def test_single_extent(tmp_path, monkeypatch):
+    root = generate_graph(tmp_path, monkeypatch, extent=[{"extent": "1GB"}])["./"]
+    assert root["materialExtent"] == "1GB"
+
+
+def test_without_pages_and_extent(tmp_path, monkeypatch):
+    root = generate_graph(tmp_path, monkeypatch)["./"]
+    for key in ["pageStart", "pageEnd", "numberOfPages", "materialExtent"]:
+        assert key not in root

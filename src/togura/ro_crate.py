@@ -60,6 +60,10 @@ def generate(data_dir, output_dir, root):
     # 作成日・更新日、言語、アクセス権を、ルートデータセットに追加する
     add_dates(crate, entry.get("date"))
     set_date_published(crate, entry.get("date"), entry.get("date_granted"))
+
+    # ページ・大きさを、ルートデータセットに追加する
+    add_pages(crate, entry)
+    add_extents(crate, entry.get("extent"))
     add_languages(crate, entry.get("language"))
     add_access_rights(crate, entry.get("access_rights"))
 
@@ -334,3 +338,35 @@ def add_access_rights(crate, access_rights):
     """アクセス権（open access など）をルートデータセットの conditionsOfAccess とする"""
     if access_rights:
         crate.root_dataset["conditionsOfAccess"] = str(access_rights)
+
+
+def add_pages(crate, entry):
+    """開始ページ・終了ページ・ページ数を pageStart・pageEnd・numberOfPages とする
+
+    ページは「iv」「e123」のような値もあるため文字列、ページ数は整数とする。
+    整数にできないページ数は、警告を記録して出力しない
+    """
+    for key, property_name in [("page_start", "pageStart"), ("page_end", "pageEnd")]:
+        value = str(entry.get(key) or "").strip()
+        if value:
+            crate.root_dataset[property_name] = value
+
+    num_pages = entry.get("num_pages")
+    if num_pages is None or str(num_pages).strip() == "":
+        return
+    try:
+        crate.root_dataset["numberOfPages"] = int(str(num_pages).strip())
+    except ValueError:
+        logger.warning(
+            f"ページ数 {num_pages} は整数ではないため、RO-Crateに出力しませんでした"
+        )
+
+
+def add_extents(crate, extents):
+    """大きさを materialExtent とする。1件の場合は文字列、2件以上はリスト"""
+    values = dict.fromkeys(
+        str(data.get("extent") or "").strip() for data in extents or []
+    )
+    for value in values:
+        if value:
+            crate.root_dataset.append_to("materialExtent", value, compact=True)
