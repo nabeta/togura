@@ -6,11 +6,13 @@ import os
 import re
 import tempfile
 import xml.etree.ElementTree as ET
+from importlib import metadata
 from logging import DEBUG, getLogger
 
 import iso639
 from rocrate.model.contextentity import ContextEntity
 from rocrate.model.person import Person
+from rocrate.model.softwareapplication import SoftwareApplication
 from rocrate.rocrate import ROCrate
 from ruamel.yaml import YAML
 
@@ -84,9 +86,48 @@ def generate(data_dir, output_dir, root):
                 },
             )
 
+        # RO-Crateを作成したソフトウェア（Togura）を記録する
+        add_generator(crate)
+
         # ディレクトリを出力
         crate_dir = os.path.join(output_dir, entry_id)
         crate.write(crate_dir)
+
+
+TOGURA_URL = "https://github.com/nabeta/togura"
+
+
+def add_generator(crate):
+    """RO-Crateを作成したソフトウェアとして、Toguraの名前とバージョンを記録する
+
+    RO-Crate 1.2以降の仕様（Provenance of entities）に従い、ソフトウェアを
+    SoftwareApplication とし、ro-crate-metadata.json を result とする
+    CreateAction の instrument から参照する
+    """
+    generator = crate.get(TOGURA_URL)
+    if generator is None:
+        generator = SoftwareApplication(
+            crate,
+            TOGURA_URL,
+            properties={
+                "name": "Togura",
+                "version": metadata.version("togura"),
+                "url": TOGURA_URL,
+            },
+        )
+        crate.add(generator)
+    crate.add_action(
+        generator,
+        identifier="#togura-create-ro-crate",
+        result=crate.metadata,
+        properties={
+            "@type": "CreateAction",
+            "name": "ToguraによるRO-Crateの作成",
+            "endTime": datetime.datetime.now(datetime.UTC)
+            .replace(microsecond=0)
+            .isoformat(),
+        },
+    )
 
 
 def sha256_of(path, chunk_size=1024 * 1024):
