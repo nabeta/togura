@@ -6,7 +6,7 @@
 
   <h2>収録資料の一覧</h2>
 
-  <p>{{ (page - 1) * per_page + 1 }}件目から{{ page * per_page }}件目までの登録を表示しています。</p>
+  <p>{{ (page - 1) * per_page + 1 }}件目から{{ (page - 1) * per_page + entries|length }}件目までの登録を表示しています。</p>
 
   {{ m.entry_list(entries) }}
 
