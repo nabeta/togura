@@ -636,3 +636,20 @@ def test_without_pages_and_extent(tmp_path, monkeypatch):
     root = generate_graph(tmp_path, monkeypatch)["./"]
     for key in ["pageStart", "pageEnd", "numberOfPages", "materialExtent"]:
         assert key not in root
+
+
+def test_generator(tmp_path, monkeypatch):
+    """RO-Crateを作成したソフトウェアとして、Toguraの名前とバージョンを記録する"""
+    from importlib import metadata
+
+    graph = generate_graph(tmp_path, monkeypatch)
+    generator = graph[ro_crate.TOGURA_URL]
+    assert generator["@type"] == "SoftwareApplication"
+    assert generator["name"] == "Togura"
+    assert generator["version"] == metadata.version("togura")
+
+    action = graph["#togura-create-ro-crate"]
+    assert action["@type"] == "CreateAction"
+    assert action["instrument"] == {"@id": ro_crate.TOGURA_URL}
+    assert action["result"] == {"@id": "ro-crate-metadata.json"}
+    datetime.datetime.fromisoformat(action["endTime"])
