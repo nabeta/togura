@@ -528,6 +528,37 @@ def test_index_page(env, sample_entries, page, previous_page, next_page):
     assert next(doc.iter("img")).attrs["src"] == "./images/logo.png"
 
 
+def test_index_page_last_page_range(env, sample_entries):
+    """最後のページの件数が per_page より少なくても、実際の件数を表示する"""
+    source = env.get_template("index_page.j2").render(
+        entries=sample_entries[:3], page=2, per_page=5, site_name=SITE_NAME
+    )
+    assert "6件目から8件目まで" in parse(source).text()
+
+
+@pytest.mark.parametrize(
+    "count, per_page, expected",
+    [
+        (0, 2, []),
+        (1, 2, [(1, [0], None, None)]),
+        (4, 2, [(1, [0, 1], None, 2), (2, [2, 3], 1, None)]),
+        (5, 2, [(1, [0, 1], None, 2), (2, [2, 3], 1, 3), (3, [4], 2, None)]),
+    ],
+)
+def test_paginate(count, per_page, expected):
+    pages = html.paginate(list(range(count)), per_page)
+    assert [
+        (p.number, p.entries, p.previous_page, p.next_page) for p in pages
+    ] == expected
+    assert all(p.total_pages == len(expected) for p in pages)
+
+
+@pytest.mark.parametrize("per_page", [0, -1])
+def test_paginate_invalid_per_page(per_page):
+    with pytest.raises(ValueError):
+        html.paginate([1, 2], per_page)
+
+
 # サイト全体の生成（html.generate）
 
 

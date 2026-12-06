@@ -1,5 +1,6 @@
 import datetime
 import shutil
+from dataclasses import dataclass
 from logging import DEBUG, getLogger
 from pathlib import Path
 from urllib.parse import urlparse
@@ -65,6 +66,35 @@ def entry_files(path: Path) -> list[str]:
     )
 
 
+@dataclass(frozen=True)
+class Page:
+    """一覧ページ（index1.html など）の1ページ"""
+
+    number: int
+    entries: list
+    total_pages: int
+
+    @property
+    def previous_page(self) -> int | None:
+        """前のページの番号。最初のページでは None"""
+        return self.number - 1 if self.number > 1 else None
+
+    @property
+    def next_page(self) -> int | None:
+        """次のページの番号。最後のページでは None"""
+        return self.number + 1 if self.number < self.total_pages else None
+
+
+def paginate(entries: list, per_page: int) -> list[Page]:
+    """資料を per_page 件ずつのページに分ける。資料がなければ空のリストを返す"""
+    if per_page < 1:
+        raise ValueError(f"1ページあたりの件数は1以上にしてください: {per_page}")
+    chunks = list(chunked(entries, per_page))
+    return [
+        Page(number, chunk, len(chunks)) for number, chunk in enumerate(chunks, start=1)
+    ]
+
+
 def write_html(path: Path, html: str) -> None:
     path.write_text(html, encoding="utf-8")
     logger.debug(path)
@@ -118,16 +148,16 @@ def generate(data_dir, output_dir, base_url, per_page=100):
         )
 
     # 一覧ページ（index1.html など）を出力する
-    pages = list(chunked(entries, per_page))
-    for page, page_entries in enumerate(pages, start=1):
+    pages = paginate(entries, per_page)
+    for page in pages:
         write_html(
-            output_dir / f"index{page}.html",
+            output_dir / f"index{page.number}.html",
             env.get_template("index_page.j2").render(
-                entries=page_entries,
-                page=page,
+                entries=page.entries,
+                page=page.number,
                 per_page=per_page,
-                previous_page=page - 1 if page > 1 else None,
-                next_page=page + 1 if page < len(pages) else None,
+                previous_page=page.previous_page,
+                next_page=page.next_page,
                 site_name=conf.site_name,
             ),
         )
