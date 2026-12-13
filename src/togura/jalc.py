@@ -776,7 +776,7 @@ def add_description_list(entry, content, content_classification):
 
 def iso_639_1(lang):
     if len(lang) > 2:
-        if not lang == "und":
+        if lang != "und":
             return lang[:2]
         else:
             return "unk"

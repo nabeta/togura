@@ -992,9 +992,8 @@ def migrate(
                     d["mime_type"] = file_mime_type
                 if file_extents is not None:
                     d["extent"] = file_extents
-                if file_dates is not None:
-                    if len(file_dates) > 0:
-                        d["date"] = file_dates
+                if file_dates is not None and len(file_dates) > 0:
+                    d["date"] = file_dates
                 if file_version is not None:
                     d["version"] = file_version
 
@@ -1197,25 +1196,22 @@ def migrate(
         os.makedirs(dir_name, exist_ok=True)
 
         # ファイルのダウンロード
-        if metadata_only is False:
-            if files is not None:
-                for file in files:
-                    if file.get("uri") is not None:
-                        if (
-                            urlparse(file["uri"]).hostname
-                            == urlparse(base_url).hostname
-                            and urlparse(file["uri"]).scheme
-                            == urlparse(base_url).scheme
-                        ):
-                            response = requests.get(file["uri"], allow_redirects=False)
-                            if response.status_code == requests.codes.ok:
-                                with open(
-                                    f"{dir_name}/{file['uri'].split('/')[-1]}", "wb"
-                                ) as f:
-                                    f.write(response.content)
-                                    logger.debug(f"downloaded {file['uri']}")
-                            else:
-                                logger.debug(f"skipped {file['uri']}")
+        if metadata_only is False and files is not None:
+            for file in files:
+                if (
+                    file.get("uri") is not None
+                    and urlparse(file["uri"]).hostname == urlparse(base_url).hostname
+                    and urlparse(file["uri"]).scheme == urlparse(base_url).scheme
+                ):
+                    response = requests.get(file["uri"], allow_redirects=False)
+                    if response.status_code == requests.codes.ok:
+                        with open(
+                            f"{dir_name}/{file['uri'].split('/')[-1]}", "wb"
+                        ) as f:
+                            f.write(response.content)
+                            logger.debug(f"downloaded {file['uri']}")
+                    else:
+                        logger.debug(f"skipped {file['uri']}")
 
         # メタデータの作成
         with open(f"{dir_name}/jpcoar20.yaml", "w", encoding="utf-8") as file:

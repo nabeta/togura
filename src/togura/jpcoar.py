@@ -19,8 +19,8 @@ ns = {
     "xsi": "http://www.w3.org/2001/XMLSchema-instance",
 }
 
-for key in ns:
-    ET.register_namespace(key, ns[key])
+for key, uri in ns.items():
+    ET.register_namespace(key, uri)
 
 
 def access_rights_uri(string):
