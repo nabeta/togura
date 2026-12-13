@@ -24,8 +24,6 @@ The project uses `uv` (`uv.lock`, `.python-version`). There is no `dev` extra; `
 | Lint | `uvx ruff check .` |
 | Format | `uvx ruff format .` |
 
-`src/togura/migrate.py` has a few pre-existing `ruff check` warnings (import order, PIE804, SIM102); don't treat them as regressions.
-
 ## Architecture
 
 - `src/togura/cli.py` — CLI entry point (`togura = "togura.cli:app"`) and the implementation of its commands: `setup`, `generate`, `migrate`, `check-expired-embargo`, `validate`, and the `work-file` sub-app.
