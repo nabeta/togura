@@ -231,3 +231,64 @@ def test_generate_contributor_alternative_lang(given_name):
         {"jpcoar": jpcoar.ns["jpcoar"]},
     )
     assert (alternative.get("xml:lang"), alternative.text) == ("en", "Tanabe")
+
+
+SAMPLE_CAO = f"{os.path.dirname(__file__)}/../src/togura/samples/14_common_metadata_elements_cao/jpcoar20.yaml"
+
+
+def generate_sample_cao():
+    with open(SAMPLE_CAO, encoding="utf-8") as f:
+        entry = YAML().load(f)
+    entry["id"] = 1
+    return jpcoar.generate(entry, "https://togura.example.jp")
+
+
+def test_generate_name_type():
+    """寄与者名・作成者名の name_type が nameType 属性として出力される"""
+    root = generate_sample_cao()
+    ns = {"jpcoar": jpcoar.ns["jpcoar"]}
+    names = root.findall("jpcoar:contributor/jpcoar:contributorName", ns)
+    assert len(names) == 4
+    assert {e.get("nameType") for e in names} == {"Organizational"}
+
+    entry = {
+        "id": 1,
+        "title": [{"title": "テスト"}],
+        "type": "dataset",
+        "creator": [
+            {"creator_name": [{"name": "情報, 太郎", "name_type": "Personal"}]},
+            {"creator_name": [{"name": "情報, 花子"}]},
+        ],
+    }
+    root = jpcoar.generate(entry, "https://togura.example.jp")
+    names = root.findall("jpcoar:creator/jpcoar:creatorName", ns)
+    assert [e.get("nameType") for e in names] == ["Personal", None]
+
+
+def test_generate_file_without_uri():
+    """URIのないファイル情報も、URI要素なしで出力される"""
+    root = generate_sample_cao()
+    ns = {"jpcoar": jpcoar.ns["jpcoar"]}
+    [file] = root.findall("jpcoar:file", ns)
+    assert file.find("jpcoar:URI", ns) is None
+    assert [e.text for e in file.findall("jpcoar:extent", ns)] == ["852.95 KB"]
+
+
+def test_schema_file_uri_optional_and_name_type():
+    """ファイルのURIは任意で、作成者名・寄与者名に name_type を指定できる"""
+    with open(f"{SCHEMA_DIR}/jpcoar.json", encoding="utf-8") as f:
+        properties = json.load(f)["properties"]
+    assert "uri" not in properties["file"]["items"].get("required", [])
+    for key, name in [("creator", "creator_name"), ("contributor", "contributor_name")]:
+        name_props = properties[key]["items"]["properties"][name]["items"]["properties"]
+        assert name_props["name_type"]["enum"] == ["Organizational", "Personal"]
+
+
+@pytest.mark.skipif(
+    not os.path.isfile(JPCOAR_XSD),
+    reason="JPCOARスキーマのXSDが tests/jpcoar/schema/2.0 にありません",
+)
+def test_generate_sample_cao_valid_against_xsd():
+    """nameType とURIのないファイル情報を含むXMLがJPCOARスキーマのXSDに適合する"""
+    root = generate_sample_cao()
+    xmlschema.XMLSchema(JPCOAR_XSD).validate(ET.tostring(root, encoding="unicode"))

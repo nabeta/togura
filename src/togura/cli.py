@@ -356,12 +356,12 @@ def migrate(
         ..., "--export-dir", help="ファイルの保存先のディレクトリ"
     ),
     date_from: str = typer.Option(
-        datetime.strftime(datetime.today() - timedelta(days=30), "%Y-%m-%d"),
+        (datetime.now().astimezone() - timedelta(days=30)).strftime("%Y-%m-%d"),
         "--date-from",
         help="移行対象の開始日",
     ),
     date_until: str = typer.Option(
-        datetime.strftime(datetime.today(), "%Y-%m-%d"),
+        datetime.now().astimezone().strftime("%Y-%m-%d"),
         "--date-until",
         help="移行対象の終了日",
     ),

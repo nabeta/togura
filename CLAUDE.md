@@ -24,8 +24,6 @@ The project uses `uv` (`uv.lock`, `.python-version`). There is no `dev` extra; `
 | Lint | `uvx ruff check .` |
 | Format | `uvx ruff format .` |
 
-`src/togura/migrate.py` has a few pre-existing `ruff check` warnings (import order, PIE804, SIM102); don't treat them as regressions.
-
 ## Architecture
 
 - `src/togura/cli.py` — CLI entry point (`togura = "togura.cli:app"`) and the implementation of its commands: `setup`, `generate`, `migrate`, `check-expired-embargo`, `validate`, and the `work-file` sub-app.
@@ -37,7 +35,7 @@ The project uses `uv` (`uv.lock`, `.python-version`). There is no `dev` extra; `
 
 ## YAML key conventions
 
-The YAML keys must agree across `schema/jpcoar.json`, `jpcoar.py` (reader) and `migrate.py` (writer). When they disagree, `jpcoar.py` and the schema are the reference. Examples: `jpcoar_publisher[].publication_place`, `conference[].conference_date.start_day` (integers), `conference[].conference_country.conference_country`, `holding_agent.holding_agent_name_identifier.identifier`, `dataset_series` (boolean), name identifiers use the `nameIdentifierURI` as `identifier` when present.
+The YAML keys must agree across `schema/jpcoar.json`, `jpcoar.py` (reader) and `migrate.py` (writer). When they disagree, `jpcoar.py` and the schema are the reference. Examples: `jpcoar_publisher[].publication_place`, `conference[].conference_date.start_day` (integers), `conference[].conference_country.conference_country`, `holding_agent.holding_agent_name_identifier.identifier`, `dataset_series` (boolean), `creator_name[].name_type` / `contributor_name[].name_type` (`nameType`), `file[].uri` is optional (a `jpcoar:file` may have only an extent), name identifiers use the `nameIdentifierURI` as `identifier` when present.
 
 ## Tests
 

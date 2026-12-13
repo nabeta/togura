@@ -116,6 +116,13 @@
                 "lang": {
                   "type": "string",
                   "pattern": "^[a-z]{2}(-[A-Za-z]+)?$"
+                },
+                "name_type": {
+                  "type": "string",
+                  "enum": [
+                    "Organizational",
+                    "Personal"
+                  ]
                 }
               }
             }
@@ -282,6 +289,13 @@
                 "lang": {
                   "type": "string",
                   "pattern": "^[a-z]{2}(-[A-Za-z]+)?$"
+                },
+                "name_type": {
+                  "type": "string",
+                  "enum": [
+                    "Organizational",
+                    "Personal"
+                  ]
                 }
               }
             }
@@ -1488,9 +1502,6 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "uri"
-        ],
         "additionalProperties": false,
         "properties": {
           "uri": {
