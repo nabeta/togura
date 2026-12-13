@@ -15,10 +15,14 @@
   {% call m.field("ファイル情報", 43) %}
     <dl class="row border rounded">
       {% for file in entry.file or [] %}
-        <dt class="col-sm-2">ファイル形式</dt>
-        <dd class="col-sm-10">{{ file.mime_type }}</dd>
-        <dt class="col-sm-2">URI</dt>
-        <dd class="col-sm-10"><a href="{{ file.uri }}">{{ file.uri }}</a></dd>
+        {% if file.mime_type %}
+          <dt class="col-sm-2">ファイル形式</dt>
+          <dd class="col-sm-10">{{ file.mime_type }}</dd>
+        {% endif %}
+        {% if file.uri %}
+          <dt class="col-sm-2">URI</dt>
+          <dd class="col-sm-10"><a href="{{ file.uri }}">{{ file.uri }}</a></dd>
+        {% endif %}
         {% if file.extent %}
           <dt class="col-sm-2">大きさ</dt>
           <dd class="col-sm-10">{{ file.extent|join(" ") }}</dd>

@@ -37,7 +37,7 @@ The project uses `uv` (`uv.lock`, `.python-version`). There is no `dev` extra; `
 
 ## YAML key conventions
 
-The YAML keys must agree across `schema/jpcoar.json`, `jpcoar.py` (reader) and `migrate.py` (writer). When they disagree, `jpcoar.py` and the schema are the reference. Examples: `jpcoar_publisher[].publication_place`, `conference[].conference_date.start_day` (integers), `conference[].conference_country.conference_country`, `holding_agent.holding_agent_name_identifier.identifier`, `dataset_series` (boolean), name identifiers use the `nameIdentifierURI` as `identifier` when present.
+The YAML keys must agree across `schema/jpcoar.json`, `jpcoar.py` (reader) and `migrate.py` (writer). When they disagree, `jpcoar.py` and the schema are the reference. Examples: `jpcoar_publisher[].publication_place`, `conference[].conference_date.start_day` (integers), `conference[].conference_country.conference_country`, `holding_agent.holding_agent_name_identifier.identifier`, `dataset_series` (boolean), `creator_name[].name_type` / `contributor_name[].name_type` (`nameType`), `file[].uri` is optional (a `jpcoar:file` may have only an extent), name identifiers use the `nameIdentifierURI` as `identifier` when present.
 
 ## Tests
 

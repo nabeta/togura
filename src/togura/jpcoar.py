@@ -680,6 +680,8 @@ def add_creator(entry, root):
                 elem_creator_name.text = creator_name["name"]
                 if creator_name.get("lang") is not None:
                     elem_creator_name.set("xml:lang", creator_name["lang"])
+                if creator_name.get("name_type") is not None:
+                    elem_creator_name.set("nameType", creator_name["name_type"])
 
         # 作成者姓
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/3-.3
@@ -778,6 +780,8 @@ def add_contributor(entry, root):
                 elem_contributor_name.text = contributor_name["name"]
                 if contributor_name.get("lang") is not None:
                     elem_contributor_name.set("xml:lang", contributor_name["lang"])
+                if contributor_name.get("name_type") is not None:
+                    elem_contributor_name.set("nameType", contributor_name["name_type"])
 
         # 寄与者姓
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/4-.3

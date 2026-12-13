@@ -99,6 +99,11 @@ properties:
               lang:
                 type: string
                 pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
+              name_type:
+                type: string
+                enum:
+                  - Organizational
+                  - Personal
         family_name:
           type: array
           items:
@@ -220,6 +225,11 @@ properties:
               lang:
                 type: string
                 pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
+              name_type:
+                type: string
+                enum:
+                  - Organizational
+                  - Personal
         family_name:
           type: array
           items:
@@ -1215,8 +1225,6 @@ properties:
     type: array
     items:
       type: object
-      required:
-        - uri
       additionalProperties: false
       properties:
         uri:

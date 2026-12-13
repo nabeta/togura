@@ -997,7 +997,7 @@ def migrate(
                 if file_version is not None:
                     d["version"] = file_version
 
-                if d.get("uri") is not None:
+                if len(d) > 0:
                     files.append(d)
 
         # 44 カタログ
@@ -1263,6 +1263,9 @@ def add_creator(record, ns):
                     )
                     if lang is not None:
                         d["lang"] = lang
+                    name_type = creator_name.get("nameType")
+                    if name_type is not None:
+                        d["name_type"] = name_type
                     creator_names.append(d)
 
             # 作成者姓
@@ -1402,6 +1405,9 @@ def add_contributor(record, ns, path=".//jpcoar:jpcoar/jpcoar:contributor"):
                     )
                     if lang is not None:
                         d["lang"] = lang
+                    name_type = contributor_name.get("nameType")
+                    if name_type is not None:
+                        d["name_type"] = name_type
                     contributor_names.append(d)
 
             # 寄与者姓
