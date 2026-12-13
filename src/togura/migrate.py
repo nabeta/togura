@@ -109,49 +109,51 @@ def migrate(
         # 7 権利者情報
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7
         rights_holders = None
-        if record.xml.findall(".//jpcoar:jpcoar/jpcoar:rightsHolder", ns) is not None:
-            rights_holders = []
-            for rights_holder in record.xml.findall(
-                ".//jpcoar:jpcoar/jpcoar:rightsHolder", ns
+        for rights_holder in record.xml.findall(
+            ".//jpcoar:jpcoar/jpcoar:rightsHolder", ns
+        ):
+            # 権利者識別子
+            # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.1
+            name_identifiers = []
+            for name_identifier in rights_holder.findall("./jpcoar:nameIdentifier", ns):
+                scheme = name_identifier.get("nameIdentifierScheme")
+                if scheme == "e-Rad":
+                    scheme = "e-Rad_Researcher"
+                identifier = (
+                    name_identifier.get("nameIdentifierURI")
+                    or (name_identifier.text or "").strip()
+                )
+                # 値のない識別子は出力しない
+                if not identifier:
+                    continue
+                name_identifiers.append(
+                    {"identifier_scheme": scheme, "identifier": identifier}
+                )
+
+            # 権利者名
+            # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.2
+            rights_holder_names = []
+            for rights_holder_name in rights_holder.findall(
+                "./jpcoar:rightsHolderName", ns
             ):
-                # 権利者識別子
-                # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.1
-                if rights_holder.find("./jpcoar:nameIdentifier", ns) is not None:
-                    name_identifiers = []
-                    for name_identifier in rights_holder.findall(
-                        "./jpcoar:nameIdentifier", ns
-                    ):
-                        scheme = name_identifier.get("nameIdentifierScheme")
-                        if scheme == "e-Rad":
-                            scheme = "e-Rad_Researcher"
-                        d = {"identifier_scheme": scheme}
-                        if name_identifier.get("nameIdentifierURI") is not None:
-                            d["identifier"] = name_identifier.get("nameIdentifierURI")
-                        else:
-                            d["identifier"] = name_identifier.text
-                        name_identifiers.append(d)
+                d = {"name": rights_holder_name.text}
+                lang = rights_holder_name.get(
+                    "{http://www.w3.org/XML/1998/namespace}lang"
+                )
+                if lang is not None:
+                    d["lang"] = lang
+                rights_holder_names.append(d)
 
-                # 権利者名
-                # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.2
-                if rights_holder.find("./jpcoar:rightsHolderName", ns) is not None:
-                    rights_holder_names = []
-                    for rights_holder_name in rights_holder.findall(
-                        "./jpcoar:rightsHolderName", ns
-                    ):
-                        d = {"name": rights_holder_name.text}
-                        lang = rights_holder_name.get(
-                            "{http://www.w3.org/XML/1998/namespace}lang"
-                        )
-                        if lang is not None:
-                            d["lang"] = lang
-                        rights_holder_names.append(d)
-
-                    rights_holders.append(
-                        {
-                            "name_identifier": name_identifiers,
-                            "rights_holder_name": rights_holder_names,
-                        }
-                    )
+            # 権利者識別子と権利者名はどちらも任意のため、ある項目のみ出力する
+            d = {}
+            if name_identifiers:
+                d["name_identifier"] = name_identifiers
+            if rights_holder_names:
+                d["rights_holder_name"] = rights_holder_names
+            if d:
+                if rights_holders is None:
+                    rights_holders = []
+                rights_holders.append(d)
 
         # 8 主題
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/8

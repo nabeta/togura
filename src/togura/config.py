@@ -41,3 +41,9 @@ class Config:
     @property
     def openalex_api_key(self):
         return self.entry.get("openalex_api_key", "")
+
+    @property
+    def cinii_api_key(self):
+        """CiNii ResearchのAPIキー（appid）。設定されていなければ空文字列"""
+        entry = getattr(self, "entry", None) or {}
+        return entry.get("cinii_api_key") or ""

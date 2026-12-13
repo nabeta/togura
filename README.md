@@ -17,29 +17,31 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
 - 手元のパソコンだけで登録作業を行うため、インターネットに接続されていない環境でも作業を行うことができます（インターネット接続は公開作業のときのみ必要）。メンテナンスによって登録作業を行えなくなる期間も発生しません。
 - メタデータファイルをはじめ、登録に使用するファイルがすべて手元のパソコンに残るため、手元のパソコンのバックアップを取ることで、機関リポジトリ全体のバックアップが行えます。データの復旧も、バックアップからファイルをコピーするだけで行えます。
 - 複数台のパソコンから接続できる共有フォルダがあれば、複数人で登録作業を行うことができます。
-- Toguraによって構築された機関リポジトリは静的ファイルだけで構成されるため、Webサーバでのセキュリティの問題が発生する可能性は極めて低くなります。
+- Toguraによって構築された機関リポジトリは静的ファイルだけで構成されるため、リポジトリへのアクセスが非常に軽くなります。また、Webサーバ上で動くアプリケーションではないため、セキュリティの問題が発生する可能性は極めて低くなります。
 
 一方で、以下のような制限があります。
 
 - メタデータの編集にWebブラウザではなくテキストエディタを使用することを前提としているため、編集に慣れるまで少し時間がかかるかもしれません。
 - JPCOARスキーマ以外の独自のメタデータ項目を定義することはできません。
-- ファイルを公開するためのWebサーバの用意が別途必要になります。なお、サーバはHTMLファイルなどの静的ファイル（内容が変化しないファイル）がアップロードできるものであればよく、月数百円程度のレンタルサーバで動作させることが可能です。PHPやPython, Rubyなどのプログラミング言語の実行環境は不要です。
+- ファイルを公開するためのWebサーバの用意が別途必要になります。
+    - ただし、サーバはHTMLファイルなどの静的ファイル（内容が変化しないファイル）がアップロードできるものであればよく、月数百円程度のレンタルサーバで動作させることが可能です。PHPやPython, Rubyなどのプログラミング言語の実行環境は不要です。
 - IRDBによるハーベストに対応させる場合、Togura専用のホスト名を用意する必要があります。
     - ハーベスト可: `https://togura.example.ac.jp/`
     - ハーベスト不可: `https://www.example.ac.jp/togura/`
 - Toguraで扱うファイルは、一律で全体公開となります。ユーザ認証やアクセス元のIPアドレスによる限定公開機能はありません。
     - Toguraにはアクセス制御の機能はありませんが、Webサーバの設定（`.htaccess`など）によってパスワードやIPアドレスによるアクセス制御をかけることは可能です。
 - Toguraの画面のデザインを変更するには、HTMLテンプレートファイルを直接編集する必要があります。
+- Togura自体に検索機能はありません。作業中のファイルは自分のパソコンの検索機能、公開中のファイルはCiNii Researchなどのハーベスト先や検索エンジンで検索する必要があります。
+- Togura自体に利用統計機能はありません。別途Google Analyticsなどのアクセス統計機能を用意する必要があります。
 
 ## 使い方
 
 ### 必要なソフトウェアのダウンロードとインストール
 
-1. Pythonをインストールします。3.11以降のバージョンをインストールしてください。Windowsをお使いの場合、[Microsoft Store](https://apps.microsoft.com/search?query=python&hl=ja-JP&gl=JP)からインストールできます。
 1. [Visual Studio Code](https://code.visualstudio.com/)(VSCode)をインストールします。Windowsをお使いの場合、こちらも[Microsoft Store](https://apps.microsoft.com/detail/xp9khm4bk9fz7q?hl=ja-JP&gl=JP)からインストールできます。
 1. VSCodeを起動し、画面上部のメニューから「View」→「Extensions」を選択します。画面左側に拡張機能のウインドウが表示されるので、`Japanese Language Pack`と入力すると、検索結果に"[Japanese Language Pack for Visual Studio Code](https://marketplace.visualstudio.com/items?itemName=MS-CEINTL.vscode-language-pack-ja)"が表示されるので、"Install"ボタンを押します。
 1. 画面右下に「Change Language and Restart」というボタンが表示されるので、ボタンを押してVSCodeを再起動します。
-1. VSCodeの画面上部のメニューから「ターミナル」→「新しいターミナル」を選びます。ターミナルのウインドウが画面下部に開くので、以下のコマンドをターミナルで入力してEnterキーを押し、[uvコマンドをインストール](https://docs.astral.sh/uv/getting-started/installation/)します。なお、venvなどの環境でも動作しますが、以降のコマンドの実行例は適宜読み替えてください。
+1. VSCodeの画面上部のメニューから「ターミナル」→「新しいターミナル」を選びます。ターミナルのウインドウが画面下部に開くので、以下のコマンドをターミナルで入力してEnterキーを押し、[uvコマンドをインストール](https://docs.astral.sh/uv/getting-started/installation/)します。
     - Windowsの場合:
         ```powershell
         powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
@@ -64,11 +66,7 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
     ```sh
     uv venv; uv pip install togura
     ```
-1. ターミナルで以下のコマンドを実行して、Toguraの初期設定を行います。末尾の`.`（ドット）の入力を忘れないようにしてください。
-    ```sh
-    uv run togura init .
-    ```
-1. ターミナルで以下のコマンドを実行して、Toguraの設定ファイルを作成します。このコマンドでは、設定ファイル`config.yaml`と、テンプレートのファイル`templates/head_custom.html`が作成されます。
+1. ターミナルで以下のコマンドを実行して、Toguraの初期設定を行います。このコマンドでは、Toguraのフォルダ（`work`・`public`など）とサンプル・テンプレートのファイル、設定ファイル`config.yaml`が作成されます。
     ```sh
     uv run togura setup
     ```
@@ -77,12 +75,19 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
     - 機関リポジトリの名称: 機関リポジトリの名称です。
     - 機関リポジトリのトップページのURL: 公開先のWebサーバのトップページのURLです。末尾のスラッシュの入力は不要です。
         - Webサーバによる公開を行わず、自分のパソコンだけで動作を試す場合には、入力は不要です。
-    - メールアドレス: 機関リポジトリのメールアドレスです。空欄でもかまいません。
+    - メールアドレス: 機関リポジトリの連絡担当者のメールアドレスです。空欄でもかまいません。
     - OpenAlexのAPIキー: [OpenAlex](https://openalex.org/)のWebAPIを用いてメタデータを検索する際に使用するAPIキーです。OpenAlexからのメタデータの取得を行わない場合は、空欄でかまいません。
+    - CiNii ResearchのAPIキー: [CiNii Research](https://cir.nii.ac.jp/)からメタデータを取得する際に使用するアプリケーションID（`appid`）です。CiNii Researchからのメタデータの取得を行わない場合は、空欄でかまいません。
     - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/member_type.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
-
-    名称などを変更したい場合は、再度同じコマンドを実行してください。
 1. VSCodeのメニューで「ファイル」→「名前をつけてワークスペースを保存」を選び、そのまま「保存」を選びます。
+
+リポジトリの名称などを変更したい場合は、再度`togura setup`コマンドを実行してください。再度実行した場合、設定済みの値が初期値として表示されますので、変更しない項目は空欄のままでかまいません。
+- APIキーは画面に表示されませんが、空欄のままにすると設定済みの値がそのまま使われます。
+- 作成済みのフォルダやファイル（編集したテンプレートなど）は変更されません。削除したサンプル・テンプレートのファイルは作成し直されます。
+- `--skip-config`を指定すると、設定の項目を質問せず、フォルダとファイルのみを作成します。設定ファイル`config.yaml`は作成・変更されません。
+    ```sh
+    uv run togura setup --skip-config
+    ```
 
 ### 動作テスト
 
@@ -175,6 +180,14 @@ uv run togura work-file import works.xlsx
 
 実行に成功すると、`work`フォルダに、Excelファイルで指定した登録番号と資料のタイトルを用いてフォルダが作成され、その中にメタデータファイル`jpcoar20.yaml`が保存されます。あとは論文や研究データのファイルをこのフォルダに保存し、適宜メタデータファイルの追記や修正を行ってください。
 
+以下の行は、メタデータファイルを作成せずにスキップします。
+
+- `id`列に登録番号を記入していない行、または登録番号が半角の数字でない行
+- `url`列がDOIでもCiNii ResearchのURLでもない行。メタデータは、DOIの場合はOpenAlexから、CiNii ResearchのURL（`https://cir.nii.ac.jp/crid/…`、`https://ci.nii.ac.jp/naid/…`）の場合はCiNii Researchから取得します
+- CiNii Researchがアクセスを制限しているなど、CiNii Researchからメタデータを取得できない行
+- `work`フォルダに同じ登録番号の資料のフォルダがすでにある行。作成済みのメタデータファイルは上書きしません
+- OpenAlexに書誌情報がない行
+
 ### リポジトリ公開用ファイルの出力
 
 VSCodeのターミナルで以下のコマンドを実行し、YAMLで作成したメタデータファイルをHTMLファイルとJPCOARスキーマのXMLファイルに変換します。
@@ -214,11 +227,13 @@ Toguraによるリポジトリの構築処理が完了しました。
 Toguraでは、資料に対してエンバーゴ期間が終了しているかどうかの一括チェックを行うことができます。具体的には、以下の条件にあてはまる資料の一覧を出力することができます。
 
 - メタデータの`access_rights`が`embargoed access`になっている
-- メタデータの`date`の`date_type`が`Available`、かつ`date`が実行日よりも前の日付になっている
+- メタデータの`date`の`date_type`が`Available`、かつ`date`が実行日以前の日付になっている
+
+`date_type`が`Available`の`date`が複数ある場合は、最も遅い日付で判定します。また、`2016`のような年のみの日付は年の最終日（2016年12月31日）、`2016-04`のような年月のみの日付は月の最終日（2016年4月30日）として判定します。日付として読み込めない値は、警告を表示して判定の対象外とします。
 
 エンバーゴ期間のチェックは`uv run togura check-expired-embargo`コマンドを用いて行います。指定できる項目は以下のとおりです。
 
-- `--dir`: チェック対象のフォルダを指定します。個別の資料のフォルダではなく、`work`フォルダのような、資料の一式が保存されているフォルダを指定してください。指定しない場合、`work`が指定されたものとして動作します。
+- `--dir`: チェック対象のフォルダを指定します。個別の資料のフォルダではなく、`work`フォルダのような、資料の一式が保存されているフォルダを指定してください。指定しない場合、`work`が指定されたものとして動作します。指定したフォルダがない場合はエラーになります。
 - `--update`: このオプションが指定された場合、エンバーゴ期間が終了している資料のメタデータファイル`jpcoar20.yaml`に対して、`access_rights`の値を`embargoed access`から`open access`に更新します。更新は確認なしで実行されますので、このオプションを指定する前に、後述の手順で、必ずエンバーゴ期間のチェック結果をテキストファイルに書き出しておいてください。
 
 以下がコマンドの実行例です。
@@ -230,7 +245,7 @@ uv run togura check-expired-embargo
 uv run togura check-expired-embargo --dir archive
 ```
 
-出力結果は以下のようになります。メタデータに記述した利用可能日（`date_type`に`Available`を指定している`date`）と、資料のメタデータの保存場所が出力されますので、メタデータの`access_rights`の値を`open access`などに変更してください。
+出力結果は以下のようになります。メタデータに記述した利用可能日（`date_type`に`Available`を指定している`date`）と資料のメタデータの保存場所が、資料のフォルダ名の順に出力されますので、メタデータの`access_rights`の値を`open access`などに変更してください。
 
 ```
 2016-04-01	work/02_journal_article_embargoed/jpcoar20.yaml
@@ -269,18 +284,38 @@ Toguraでは、JPCOARスキーマやJaLCのXMLファイルが正しい書式で`
 
 #### JPCOARスキーマ
 
-JPCOARスキーマのXMLファイルの出力チェックは、以下のコマンドで行います。[GitHub上のXSDファイル](https://github.com/JPCOAR/schema/tree/master/2.0)を用いてチェックを行うので、インターネットに接続されている環境で実行する必要があります。
+JPCOARスキーマのXMLファイルの出力チェックを行うには、事前に以下の準備を行い、スキーマファイルを保存する必要があります。
+
+1. `schema`フォルダの中に`jpcoar`フォルダを作成します。
+1. [GitHubのJPCOARスキーマのリポジトリ](https://github.com/JPCOAR/schema)から、「Code」ボタンの「Download ZIP」でzipファイルをダウンロードします。
+1. ダウンロードしたzipファイルを展開し、中にある`2.0`フォルダを先ほど作成した`jpcoar`フォルダの中にコピーします。
+
+出力チェックは以下のコマンドで行います。
 
 ```sh
 uv run togura validate jpcoar20-xml
+```
+
+`schema/jpcoar/2.0`フォルダにスキーマファイルがない場合は、以下のメッセージが表示されます。上記の準備を行ってから、再度実行してください。
+
+```
+エラー: JPCOARスキーマのXSDが /home/nabeta/togura/schema/jpcoar/2.0/jpcoar_scm.xsd にありません。https://github.com/JPCOAR/schema からファイルをダウンロードし、2.0 フォルダを schema/jpcoar フォルダの中にコピーしてください。
+```
+
+出力にエラーがない場合、以下のメッセージが表示されます。
+
+```
+ToguraによるJPCOARスキーマXMLファイルのチェックが完了しました。
 ```
 
 出力にエラーがある場合、以下のようなメッセージが表示されます。
 
 ```
 以下のJPCOARスキーマXMLファイルにエラーがあります。
-/home/nabeta/togura/public/00/jpcoar20.xml
+/home/nabeta/togura/public/1/jpcoar20.xml
 invalid XML syntax: mismatched tag: line 3, column 35
+ToguraによるJPCOARスキーマXMLファイルのチェックが完了しました。
+3件中1件のJPCOARスキーマXMLファイルにエラーがあります。
 ```
 
 #### JaLC
@@ -296,11 +331,17 @@ JaLCのXMLファイルの出力チェックを行うには、事前に以下の�
 uv run togura validate jalc-xml
 ```
 
+`schema`フォルダに`XSDスキーマ`フォルダがない場合は、以下のメッセージが表示されます。上記の準備を行ってから、再度実行してください。
+
+```
+エラー: JaLCのXSDスキーマが /home/nabeta/togura/schema/XSDスキーマ にありません。JaLCのWebサイトからXSDスキーマのzipファイルをダウンロードし、展開した「XSDスキーマ」フォルダを schema フォルダの中にコピーしてください。
+```
+
 出力にエラーがある場合、以下のようなメッセージが表示されます。
 
 ```
 以下のJaLC XMLファイルにエラーがあります。
-/home/nabeta/togura/public/00/jalc.xml
+/home/nabeta/togura/public/1/jalc.xml
 failed validating '' with XsdPatternFacets(['[0-9]+']):
 
 Reason: value doesn't match any pattern of ['[0-9]+']
@@ -317,6 +358,8 @@ Instance:
 
 Path: /root/body/content/publication_date/year
 
+ToguraによるJaLC XMLファイルのチェックが完了しました。
+1件中1件のJaLC XMLファイルにエラーがあります。
 ```
 
 ### エラーへの対応

@@ -1,18 +1,19 @@
-import glob
+import calendar
 import re
 import shutil
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import date, datetime, timedelta
+from enum import Enum
 from importlib import metadata
 from logging import DEBUG, getLogger
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import pwinput
 import typer
 import xmlschema
-from ruamel.yaml import YAML
+from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
 from togura import html, importer, jalc, jpcoar, resourcesync, ro_crate
@@ -44,35 +45,10 @@ def main(
 
 
 PACKAGE_DIR = Path(__file__).parent
-# init で作成する空のディレクトリ
-INIT_DIRS = ["archive", "public/.well-known", "schema", "trash", "work"]
-# init でパッケージからコピーするディレクトリ
-INIT_COPY_DIRS = ["samples", "templates", ".vscode"]
-
-
-@app.command()
-def init(
-    dir_name: Annotated[
-        Path, typer.Argument(help="作成するフォルダ。省略時は現在のフォルダ")
-    ] = Path("."),
-):
-    """
-    Toguraのフォルダ（ディレクトリ）を設定します。
-    """
-
-    # 初期ディレクトリを作成する
-    for name in INIT_DIRS:
-        (dir_name / name).mkdir(parents=True, exist_ok=True)
-
-    shutil.copy(PACKAGE_DIR / "schema" / "jpcoar.json", dir_name / "schema")
-    for name in INIT_COPY_DIRS:
-        shutil.copytree(PACKAGE_DIR / name, dir_name / name, dirs_exist_ok=True)
-
-    # テンプレートのヘッダーファイルをコピーする。編集済みのファイルは上書きしない
-    head_custom = dir_name / "templates" / "head_custom.html"
-    if not head_custom.exists():
-        shutil.copyfile(PACKAGE_DIR / "templates" / "bootstrap.html", head_custom)
-
+# setup で作成する空のディレクトリ
+PROJECT_DIRS = ["archive", "public/.well-known", "schema", "trash", "work"]
+# setup でパッケージからコピーするディレクトリ
+PROJECT_COPY_DIRS = ["samples", "templates", ".vscode"]
 
 DEFAULT_ORGANIZATION = "鳥座大学"
 DEFAULT_BASE_URL = "https://togura.example.jp"
@@ -80,58 +56,159 @@ DEFAULT_JALC_SITE_ID = "SI/togura.dummy"
 DEFAULT_LOGO_FILENAME = "logo.png"
 
 
+def copy_missing_files(source: Path, dest: Path) -> None:
+    """source のファイルのうち、dest にないファイルのみをコピーする
+
+    既存のファイル（編集したテンプレートなど）は上書きしない
+    """
+    for file in source.rglob("*"):
+        if not file.is_file():
+            continue
+        target = dest / file.relative_to(source)
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(file, target)
+
+
+def create_project_files(project_dir: Path) -> None:
+    """Toguraのフォルダとファイルを作成する
+
+    すでにあるフォルダやファイルは変更しないため、何度実行しても同じ結果になる
+    """
+    for name in PROJECT_DIRS:
+        (project_dir / name).mkdir(parents=True, exist_ok=True)
+
+    schema = project_dir / "schema" / "jpcoar.json"
+    if not schema.exists():
+        shutil.copy2(PACKAGE_DIR / "schema" / "jpcoar.json", schema)
+    for name in PROJECT_COPY_DIRS:
+        copy_missing_files(PACKAGE_DIR / name, project_dir / name)
+
+    # テンプレートのヘッダーファイルを作成する。編集済みのファイルは上書きしない
+    head_custom = project_dir / "templates" / "head_custom.html"
+    if not head_custom.exists():
+        shutil.copyfile(PACKAGE_DIR / "templates" / "bootstrap.html", head_custom)
+
+
+def load_config_values(path: Path) -> dict:
+    """設定ファイルの内容を読み込む。ファイルがなければ空の辞書を返す"""
+    if not path.is_file():
+        return {}
+    with open(path, encoding="utf-8") as file:
+        values = YAML().load(file)
+    return values if isinstance(values, dict) else {}
+
+
 def ask(message: str, default: str = "") -> str:
     """入力を受け付け、空欄の場合は初期値を返す"""
     return input(message).strip() or default
 
 
+def ask_secret(message: str, current: str = "") -> str:
+    """APIキーなど、画面に表示しない入力を受け付ける
+
+    設定済みの値がある場合、空欄なら設定済みの値をそのまま使用する
+    """
+    if current:
+        message = f"{message}（設定済み。変更しない場合は空欄）"
+    return pwinput.pwinput(f"{message}:", mask="*").strip() or current
+
+
 @app.command()
-def setup():
+def setup(
+    dir_name: Annotated[
+        Path, typer.Argument(help="Toguraのフォルダ。省略時は現在のフォルダ")
+    ] = Path("."),
+    skip_config: Annotated[
+        bool,
+        typer.Option(
+            "--skip-config",
+            help="設定ファイル（config.yaml）の作成を行わず、フォルダとファイルのみを作成する",
+        ),
+    ] = False,
+):
     """
-    Toguraの初期設定を行います。
+    Toguraのフォルダを作成し、初期設定を行います。
+
+    何度実行しても、作成済みのフォルダ・ファイルは変更しません。設定ファイルが
+    すでにある場合は、設定済みの値を初期値とします。
     """
+    create_project_files(dir_name)
+
+    # 設定ファイルの作成を行わない場合は、質問をせずに終了する
+    if skip_config:
+        typer.echo(f"Toguraのフォルダを作成しました: {dir_name}")
+        return
+
+    config_path = dir_name / "config.yaml"
+    config = load_config_values(config_path)
 
     organization = ask(
-        f"組織名を入力してください（初期値: {DEFAULT_ORGANIZATION}）:",
-        DEFAULT_ORGANIZATION,
+        f"組織名を入力してください（初期値: {config.get('organization') or DEFAULT_ORGANIZATION}）:",
+        config.get("organization") or DEFAULT_ORGANIZATION,
     )
-    default_site_name = f"{organization}機関リポジトリ"
+    default_site_name = config.get("site_name") or f"{organization}機関リポジトリ"
     site_name = ask(
         f"機関リポジトリの名称を入力してください（初期値: {default_site_name}）:",
         default_site_name,
     )
+    default_base_url = config.get("base_url") or DEFAULT_BASE_URL
     base_url = ask(
-        f"機関リポジトリのトップページのURLを入力してください（初期値: {DEFAULT_BASE_URL}）:",
-        DEFAULT_BASE_URL,
+        f"機関リポジトリのトップページのURLを入力してください（初期値: {default_base_url}）:",
+        default_base_url,
     )
-    email = ask("メールアドレスを入力してください。空欄でもかまいません:")
-    # APIキーは画面に表示しない
-    openalex_api_key = pwinput.pwinput(
-        "OpenAlexのWebAPIキーを入力してください。OpenAlexからの書誌情報の取得を行わない場合は、空欄のままでかまいません:",
-        mask="*",
-    ).strip()
+    current_email = config.get("email") or ""
+    email = ask(
+        "機関リポジトリの連絡担当者のメールアドレスを入力してください。空欄でもかまいません"
+        + (f"（初期値: {current_email}）:" if current_email else ":"),
+        current_email,
+    )
+    openalex_api_key = ask_secret(
+        "OpenAlexのWebAPIキーを入力してください。OpenAlexからの書誌情報の取得を行わない場合は、空欄のままでかまいません",
+        config.get("openalex_api_key") or "",
+    )
+    cinii_api_key = ask_secret(
+        "CiNii ResearchのWebAPIキーを入力してください。CiNii Researchからの書誌情報の取得を行わない場合は、空欄のままでかまいません",
+        config.get("cinii_api_key") or "",
+    )
+    default_jalc_site_id = config.get("jalc_site_id") or DEFAULT_JALC_SITE_ID
     jalc_site_id = ask(
-        f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {DEFAULT_JALC_SITE_ID}）:",
-        DEFAULT_JALC_SITE_ID,
+        f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {default_jalc_site_id}）:",
+        default_jalc_site_id,
     )
 
-    write_config(
-        Path.cwd() / "config.yaml",
+    # 質問していない設定（logo_filename など）は、設定済みの値を残す
+    config.update(
         {
             "organization": organization,
             "site_name": site_name,
             "base_url": base_url,
             "email": email,
             "openalex_api_key": openalex_api_key,
+            "cinii_api_key": cinii_api_key,
             "jalc_site_id": jalc_site_id,
-            "logo_filename": DEFAULT_LOGO_FILENAME,
-        },
+        }
     )
+    config.setdefault("logo_filename", DEFAULT_LOGO_FILENAME)
+    write_config(config_path, config)
+    typer.echo(f"Toguraの初期設定が完了しました。設定ファイル: {config_path}")
 
 
 def entry_id_of(path: Path) -> str:
     """資料のフォルダ名から登録番号を取り出す。フォルダ名は「登録番号_任意の文字列」"""
     return path.name.split("_")[0]
+
+
+def check_work_files(paths: list[Path]) -> None:
+    """work フォルダにフォルダ以外のファイルがあれば、エラーを表示して終了する"""
+    files = [path for path in paths if not path.is_dir()]
+    if files:
+        for path in files:
+            typer.echo(
+                f"エラー: work フォルダにファイル {path.name} があります。資料のファイルは資料ごとのフォルダの中に保存してください。",
+                err=True,
+            )
+        raise typer.Exit(code=1)
 
 
 def check_entry_ids(paths: list[Path]) -> None:
@@ -155,39 +232,119 @@ def check_entry_ids(paths: list[Path]) -> None:
             raise typer.Exit(code=1)
 
 
+def warn_leading_zero_dirs(paths: list[Path]) -> None:
+    """名前が0で始まる資料のフォルダがあれば警告を表示する
+
+    登録番号はURLなどに文字列のまま使われるため、01 と 1 は別の資料として扱われる
+    """
+    for path in paths:
+        if path.is_dir() and path.name.startswith("0"):
+            typer.echo(
+                f"警告: フォルダ {path.name} の名前が0で始まっています。登録番号は0で始めないでください。",
+                err=True,
+            )
+
+
+def exit_with_error(message: str, path: Path | None = None) -> NoReturn:
+    """エラーを表示して、終了コード1で終了する"""
+    typer.echo(f"エラー: {message}", err=True)
+    if path is not None:
+        typer.echo(path, err=True)
+    raise typer.Exit(code=1)
+
+
+def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
+    """資料のフォルダの jpcoar20.yaml をすべて読み込む
+
+    ファイルがない、YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する
+    """
+    yaml = YAML()
+    entries = []
+    for path in paths:
+        yaml_path = path / "jpcoar20.yaml"
+        if not yaml_path.is_file():
+            exit_with_error(
+                f"資料のフォルダ {path.name} に jpcoar20.yaml がありません。", path
+            )
+        try:
+            with open(yaml_path, encoding="utf-8") as file:
+                entry = yaml.load(file)
+        except YAMLError as e:
+            typer.echo(e, err=True)
+            exit_with_error("メタデータのYAMLの書式が正しくありません。", yaml_path)
+        if not isinstance(entry, dict):
+            exit_with_error("メタデータが空、または正しくありません。", yaml_path)
+        entry["id"] = entry_id_of(path)
+        entries.append((path, entry))
+    return entries
+
+
+def generate_entry_files(path: Path, entry: dict, output_dir: Path, base_url: str):
+    """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XMLを出力する"""
+    yaml_path = path / "jpcoar20.yaml"
+    try:
+        root = jpcoar.generate(entry, base_url)
+        jpcoar.add_directory_file(path, entry, root, base_url)
+        ro_crate.generate(path, output_dir, root)
+        jalc.generate(path, output_dir, base_url)
+    except KeyError as e:
+        typer.echo(f"以下のメタデータの{e}にエラーがあります。", err=True)
+        typer.echo(yaml_path, err=True)
+        raise typer.Exit(code=1) from e
+    except jalc.JalcError as e:
+        typer.echo(f"エラー: {e}", err=True)
+        typer.echo(yaml_path, err=True)
+        raise typer.Exit(code=1) from e
+
+
 @app.command()
-def generate():
+def generate(
+    date_from: Annotated[
+        datetime | None,
+        typer.Option(
+            "--date-from",
+            formats=["%Y-%m-%d"],
+            help="ResourceSyncの変更リスト（changelist.xml）に含める変更の開始日（YYYY-MM-DD）",
+        ),
+    ] = None,
+):
     """
     HTMLファイルとメタデータファイルを出力します。
     """
     data_dir = Path.cwd() / "work"
     output_dir = Path.cwd() / "public"
     trash_dir = Path.cwd() / "trash"
+
+    if not (Path.cwd() / "config.yaml").is_file():
+        exit_with_error(
+            "設定ファイル config.yaml がありません。uv run togura setup コマンドを実行してください。"
+        )
+    if not data_dir.is_dir():
+        exit_with_error(
+            f"フォルダ {data_dir} がありません。Toguraのフォルダで実行しているか確認してください。"
+        )
     base_url = Config().base_url
-    yaml = YAML()
 
-    paths = sorted(data_dir.glob("*"))
-    # 出力を始める前に、すべての資料の登録番号を確認する
+    # .DS_Store などの隠しファイルは対象外とする（html.generate と同じ）
+    paths = sorted(path for path in data_dir.glob("*") if not path.name.startswith("."))
+    # 出力を始める前に、work フォルダの中身、すべての資料の登録番号とメタデータを確認する
+    check_work_files(paths)
     check_entry_ids(paths)
+    warn_leading_zero_dirs(paths)
+    entries = load_entries(paths)
 
-    for path in paths:
-        yaml_path = path / "jpcoar20.yaml"
-        with open(yaml_path, encoding="utf-8") as file:
-            entry = yaml.load(file)
-        entry["id"] = entry_id_of(path)
-
-        try:
-            root = jpcoar.generate(entry, base_url)
-            jpcoar.add_directory_file(path, entry, root, base_url)
-            ro_crate.generate(path, output_dir, root)
-            jalc.generate(path, output_dir, base_url)
-        except KeyError as e:
-            typer.echo(f"以下のメタデータの{e}にエラーがあります。", err=True)
-            typer.echo(yaml_path, err=True)
-            raise typer.Exit(code=1) from e
+    for path, entry in entries:
+        generate_entry_files(path, entry, output_dir, base_url)
 
     html.generate(data_dir, output_dir, base_url)
-    resourcesync.generate(output_dir, trash_dir, base_url)
+    # 開始日は実行しているパソコンのタイムゾーンの0時とする
+    resourcesync.generate(
+        output_dir,
+        trash_dir,
+        base_url,
+        data_dir=data_dir,
+        date_from=date_from.astimezone() if date_from else None,
+    )
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
 
@@ -227,7 +384,51 @@ def migrate(
     typer.Exit(code=0)
 
 
-# エンバーゴ期間が終了している資料の一覧を出力する
+def parse_w3cdtf(value) -> date | None:
+    """W3CDTF形式の日付を date に変換する。変換できなければ None を返す
+
+    年のみ（YYYY）、年月のみ（YYYY-MM）の場合は、その期間の最終日とする
+    """
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    try:
+        if re.fullmatch(r"[0-9]{4}", text):
+            return date(int(text), 12, 31)
+        if match := re.fullmatch(r"([0-9]{4})-([0-9]{2})", text):
+            year, month = int(match[1]), int(match[2])
+            return date(year, month, calendar.monthrange(year, month)[1])
+        # 時刻があれば日付の部分のみを使用する
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
+def embargo_end_date(entry, file: Path):
+    """利用可能日（date_type が Available の日付）のうち、最も遅いものを返す
+
+    (変換した日付, YAMLに記述された値) の組を返し、利用可能日がなければ None を返す。
+    変換できない日付は警告を表示して無視する
+    """
+    available_dates = []
+    for d in entry.get("date") or []:
+        if d.get("date_type") != "Available":
+            continue
+        parsed = parse_w3cdtf(d.get("date"))
+        if parsed is None:
+            typer.echo(
+                f"警告: 利用可能日 {d.get('date')} を日付として読み込めませんでした。{file}",
+                err=True,
+            )
+            continue
+        available_dates.append((parsed, d["date"]))
+    if not available_dates:
+        return None
+    return max(available_dates, key=lambda item: item[0])
+
+
 @app.command()
 def check_expired_embargo(
     work_dir: str = typer.Option(
@@ -242,108 +443,218 @@ def check_expired_embargo(
     """
     エンバーゴ期間が終了している資料を出力します。
     """
+    work_path = Path(work_dir)
+    if not work_path.is_dir():
+        typer.echo(f"エラー: フォルダ {work_dir} がありません。", err=True)
+        raise typer.Exit(code=1)
+
     yaml = YAML()
     yaml.preserve_quotes = True
-    for file in glob.glob(f"{work_dir}/*/jpcoar20.yaml"):
-        with open(file, "r+", encoding="utf-8") as f:
+    today = date.today()
+    for file in sorted(work_path.glob("*/jpcoar20.yaml")):
+        with open(file, encoding="utf-8") as f:
             entry = yaml.load(f)
-            if entry.get("access_rights") == "embargoed access" and entry.get("date"):
-                for d in entry["date"]:
-                    if d["date_type"] == "Available" and d["date"] <= date.today():
-                        typer.echo(f"{d['date']}\t{file}")
-                        if update is True:
-                            entry["access_rights"] = "open access"
-                            f.truncate(0)
-                            f.seek(0)
-                            yaml.dump(entry, f)
-                            logger.debug(
-                                f"{file}のdcterms:accessRightsをopen accessに変更しました"
-                            )
+        if entry.get("access_rights") != "embargoed access":
+            continue
 
-    typer.Exit(code=0)
+        # 利用可能日が複数ある場合は、最も遅い日を過ぎていればエンバーゴ期間の終了とする
+        end_date = embargo_end_date(entry, file)
+        if end_date is None or end_date[0] > today:
+            continue
+
+        typer.echo(f"{end_date[1]}\t{file}")
+        if update:
+            entry["access_rights"] = "open access"
+            with open(file, "w", encoding="utf-8") as f:
+                yaml.dump(entry, f)
+            logger.debug(f"{file}のdcterms:accessRightsをopen accessに変更しました")
+
+
+class ValidateFormat(str, Enum):
+    """validate コマンドでチェックできるメタデータのフォーマット"""
+
+    jpcoar20_xml = "jpcoar20-xml"
+    jalc_xml = "jalc-xml"
+
+
+# JPCOARスキーマのXSDを入手できるGitHubのリポジトリ
+JPCOAR_SCHEMA_REPOSITORY = "https://github.com/JPCOAR/schema"
+
+# JaLC XMLの content_classification と、JaLCのXSDのファイル名の対応
+JALC_XSD_FILES = {
+    "01": "article",
+    "02": "book",
+    "03": "research_data",
+    "04": "e-learning",
+    "99": "general_data",
+}
+
+# validate でチェックできないXMLとして扱う例外
+VALIDATION_ERRORS = (
+    xmlschema.XMLSchemaValidationError,
+    xmlschema.XMLResourceError,
+    ET.ParseError,
+)
+
+
+def jpcoar_xsd_file() -> Path:
+    """JPCOARスキーマのリポジトリからコピーしたJPCOARスキーマ2.0のXSD"""
+    return Path.cwd() / "schema" / "jpcoar" / "2.0" / "jpcoar_scm.xsd"
+
+
+def load_local_schema(path: Path) -> xmlschema.XMLSchema:
+    """XSDを読み込む。インターネットからはファイルを取得しない"""
+    return xmlschema.XMLSchema(str(path), allow="local")
+
+
+def jalc_xsd_dir() -> Path:
+    """JaLCのWebサイトからダウンロードしたXSDを置くフォルダ"""
+    return Path.cwd() / "schema" / "XSDスキーマ"
+
+
+def jalc_schema_loader():
+    """JaLC XMLの content_classification に対応するXSDを返す関数を作成する
+
+    同じ種別のXSDは1回だけ読み込む
+    """
+    schemas = {}
+
+    def schema_for(file: Path) -> xmlschema.XMLSchema:
+        classification = (
+            ET.parse(file).getroot().findtext(".//head/content_classification")
+        )
+        # 対応する種別がなければ論文のXSDを使用する
+        name = JALC_XSD_FILES.get(classification, "article")
+        if name not in schemas:
+            schemas[name] = load_local_schema(jalc_xsd_dir() / f"{name}.xsd")
+        return schemas[name]
+
+    return schema_for
+
+
+def load_jpcoar_schema():
+    """JPCOARスキーマのXSDを読み込み、ファイルに対応するXSDを返す関数を返す"""
+    path = jpcoar_xsd_file()
+    if not path.is_file():
+        typer.echo(
+            f"エラー: JPCOARスキーマのXSDが {path} にありません。{JPCOAR_SCHEMA_REPOSITORY} からファイルをダウンロードし、2.0 フォルダを schema/jpcoar フォルダの中にコピーしてください。",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    try:
+        schema = load_local_schema(path)
+    except (OSError, xmlschema.XMLSchemaException) as e:
+        typer.echo(
+            f"エラー: JPCOARスキーマのXSDを読み込めませんでした。{path.parent} に 2.0 フォルダのすべてのファイルがあるか確認してください。",
+            err=True,
+        )
+        typer.echo(e, err=True)
+        raise typer.Exit(code=1) from e
+    return lambda _file: schema
+
+
+def load_jalc_schema():
+    """JaLCのXSDスキーマがあるか確認し、ファイルに対応するXSDを返す関数を返す"""
+    if not jalc_xsd_dir().is_dir():
+        typer.echo(
+            f"エラー: JaLCのXSDスキーマが {jalc_xsd_dir()} にありません。JaLCのWebサイトからXSDスキーマのzipファイルをダウンロードし、展開した「XSDスキーマ」フォルダを schema フォルダの中にコピーしてください。",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    return jalc_schema_loader()
+
+
+def validate_files(files: list[Path], schema_for, format_name: str) -> int:
+    """XMLファイルをXSDでチェックし、エラーを表示する。エラーのあったファイル数を返す"""
+    error_count = 0
+    for file in files:
+        try:
+            schema_for(file).validate(str(file))
+        except VALIDATION_ERRORS as e:
+            typer.echo(f"以下の{format_name}にエラーがあります。", err=True)
+            typer.echo(file, err=True)
+            typer.echo(e, err=True)
+            error_count += 1
+    return error_count
 
 
 @app.command()
-def validate(format: str = typer.Argument(..., help="メタデータのフォーマット")):
+def validate(
+    format: Annotated[ValidateFormat, typer.Argument(help="メタデータのフォーマット")],
+):
     """
     メタデータの出力が正しく行われているかのチェックを行います。
     """
-    format_name = None
+    output_dir = Path.cwd() / "public"
     match format:
-        case "jpcoar20-xml":
+        case ValidateFormat.jpcoar20_xml:
             format_name = "JPCOARスキーマXMLファイル"
-            schema = xmlschema.XMLSchema(
-                "https://raw.githubusercontent.com/JPCOAR/schema/refs/heads/master/2.0/jpcoar_scm.xsd"
-            )
-            for file in glob.glob(f"{Path.cwd()}/public/*/jpcoar20.xml"):
-                try:
-                    schema.validate(file)
-                except Exception as e:
-                    typer.echo(f"以下の{format_name}にエラーがあります。")
-                    typer.echo(file)
-                    typer.echo(e)
-                    # raise typer.Exit(code=1)
-                    continue
-
-        # case "togura-yaml":
-        case "jalc-xml":
+            files = sorted(output_dir.glob("*/jpcoar20.xml"))
+            load_schema = load_jpcoar_schema
+        case ValidateFormat.jalc_xml:
             format_name = "JaLC XMLファイル"
-            for file in glob.glob(f"{Path.cwd()}/public/*/jalc.xml"):
-                schema_file = None
-                classification = (
-                    ET.parse(file).getroot().find(".//head/content_classification").text
-                )
-                match classification:
-                    case "01":
-                        schema_file = "article"
-                    case "02":
-                        schema_file = "book"
-                    case "03":
-                        schema_file = "research_data"
-                    case "04":
-                        schema_file = "e-learning"
-                    case "99":
-                        schema_file = "general_data"
-                    case _:
-                        schema_file = "article"
+            files = sorted(output_dir.glob("*/jalc.xml"))
+            load_schema = load_jalc_schema
 
-                schema = xmlschema.XMLSchema(
-                    f"{Path.cwd()}/schema/XSDスキーマ/{schema_file}.xsd"
-                )
-                try:
-                    schema.validate(file)
-                except Exception as e:
-                    typer.echo(f"以下の{format_name}にエラーがあります。")
-                    typer.echo(file)
-                    typer.echo(e)
-                    # raise typer.Exit(code=1)
-                    continue
+    # チェックするファイルがなければ、XSDを読み込まずに終了する
+    if not files:
+        typer.echo(f"チェックする{format_name}がありません。")
+        return
 
+    schema_for = load_schema()
+    error_count = validate_files(files, schema_for, format_name)
     typer.echo(f"Toguraによる{format_name}のチェックが完了しました。")
-    typer.Exit(code=0)
+    if error_count:
+        typer.echo(
+            f"{len(files)}件中{error_count}件の{format_name}にエラーがあります。",
+            err=True,
+        )
+        raise typer.Exit(code=1)
 
 
 @work_file_app.command("import")
 def import_from_work_id(
-    file: str = typer.Argument(..., help="資料識別子一覧のExcelファイル"),
+    file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True, dir_okay=False, help="資料識別子一覧のExcelファイル"
+        ),
+    ],
 ):
     """
     資料識別子の一覧からメタデータを作成します。
     """
-
-    importer.import_from_work_id(file)
+    try:
+        created = importer.import_from_work_id(file)
+    except importer.WorkIdFileError as e:
+        typer.echo(f"エラー: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    for path in created:
+        typer.echo(path)
+    typer.echo(f"{len(created)}件のメタデータファイルを作成しました。")
 
 
 @work_file_app.command("create-by-author-id")
 def generate_work_id_from_author_id(
-    author_id_file: str = typer.Argument(..., help="著者識別子一覧のExcelファイル"),
-    work_id_file: str = typer.Argument(..., help="資料識別子一覧のExcelファイル"),
+    author_id_file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True, dir_okay=False, help="著者識別子一覧のExcelファイル"
+        ),
+    ],
+    work_id_file: Annotated[
+        Path, typer.Argument(dir_okay=False, help="資料識別子一覧のExcelファイル")
+    ],
 ):
     """
     著者識別子の一覧から資料識別子の一覧を作成します。
     """
-
-    importer.generate_work_id_from_author_id(author_id_file, work_id_file)
+    try:
+        importer.generate_work_id_from_author_id(author_id_file, work_id_file)
+    except importer.AuthorIdFileError as e:
+        typer.echo(f"エラー: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"{work_id_file} を作成しました。")
 
 
 if __name__ == "__main__":

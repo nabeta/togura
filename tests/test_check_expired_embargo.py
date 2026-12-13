@@ -1,0 +1,175 @@
+"""check-expired-embargo コマンドのテスト"""
+
+import datetime
+import shutil
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from togura.cli import app, parse_w3cdtf
+
+runner = CliRunner()
+SAMPLES_DIR = Path(__file__).resolve().parent.parent / "src" / "togura" / "samples"
+
+# メタデータの例。{access_rights} と {dates} を置き換えて使用する
+YAML_TEMPLATE = """# yaml-language-server: $schema=../../schema/jpcoar.json
+# この行のコメントは保持される
+title:
+- title: テスト
+  lang: ja
+access_rights: {access_rights}
+date:
+{dates}
+type: journal article
+"""
+
+
+def write_entry(dir_: Path, name: str, dates: str, access_rights="embargoed access"):
+    path = dir_ / name / "jpcoar20.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        YAML_TEMPLATE.format(access_rights=access_rights, dates=dates),
+        encoding="utf-8",
+    )
+    return path
+
+
+def available(value: str) -> str:
+    return f"- date: {value}\n  date_type: Available"
+
+
+@pytest.fixture
+def work(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "work").mkdir()
+    return tmp_path / "work"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (datetime.date(2016, 4, 1), datetime.date(2016, 4, 1)),
+        (datetime.datetime(2016, 4, 1, 10, 0), datetime.date(2016, 4, 1)),
+        ("2016-04-01", datetime.date(2016, 4, 1)),
+        ("2016-04-01T10:00:00+09:00", datetime.date(2016, 4, 1)),
+        # 年のみ・年月のみは、その期間の最終日とする
+        ("2016", datetime.date(2016, 12, 31)),
+        (2016, datetime.date(2016, 12, 31)),
+        ("2016-02", datetime.date(2016, 2, 29)),
+        ("2016-13", None),
+        ("2016年4月", None),
+        ("", None),
+    ],
+)
+def test_parse_w3cdtf(value, expected):
+    assert parse_w3cdtf(value) == expected
+
+
+def test_check_expired_embargo_samples(work):
+    """README の実行例と同じ結果を出力する"""
+    for name in [
+        "01_departmental_bulletin_paper_oa",
+        "02_journal_article_embargoed",
+        "04_journal_article_accepted_embargoed",
+    ]:
+        shutil.copytree(SAMPLES_DIR / name, work / name)
+    result = runner.invoke(app, ["check-expired-embargo"])
+    assert result.exit_code == 0, result.output
+    assert result.output == (
+        "2016-04-01\twork/02_journal_article_embargoed/jpcoar20.yaml\n"
+        "2016-04-01\twork/04_journal_article_accepted_embargoed/jpcoar20.yaml\n"
+    )
+
+
+def test_check_expired_embargo_targets(work):
+    """エンバーゴ期間が終了している資料のみを、フォルダ名の順に出力する"""
+    write_entry(work, "3_quoted", available('"2016-04-01"'))
+    write_entry(work, "1_unquoted", available("2016-04-01"))
+    write_entry(work, "2_year", available("2016"))
+    write_entry(work, "4_future", available("2999-01-01"))
+    write_entry(work, "5_open", available("2016-04-01"), access_rights="open access")
+    write_entry(work, "6_issued", "- date: 2016-04-01\n  date_type: Issued")
+    result = runner.invoke(app, ["check-expired-embargo"])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [
+        "2016-04-01\twork/1_unquoted/jpcoar20.yaml",
+        "2016\twork/2_year/jpcoar20.yaml",
+        "2016-04-01\twork/3_quoted/jpcoar20.yaml",
+    ]
+
+
+def test_check_expired_embargo_today(work):
+    """利用可能日が実行日の資料も出力する"""
+    today = datetime.date.today().isoformat()
+    write_entry(work, "1_today", available(today))
+    result = runner.invoke(app, ["check-expired-embargo"])
+    assert result.output.splitlines() == [f"{today}\twork/1_today/jpcoar20.yaml"]
+
+
+def test_check_expired_embargo_multiple_available_dates(work):
+    """利用可能日が複数あれば、最も遅い日を1回だけ出力する"""
+    write_entry(
+        work,
+        "1_expired",
+        "\n".join([available("2015-01-01"), available("2016-04-01")]),
+    )
+    # 最も遅い利用可能日が未来であれば出力しない
+    write_entry(
+        work,
+        "2_not_expired",
+        "\n".join([available("2016-04-01"), available("2999-01-01")]),
+    )
+    result = runner.invoke(app, ["check-expired-embargo"])
+    assert result.output.splitlines() == ["2016-04-01\twork/1_expired/jpcoar20.yaml"]
+
+
+def test_check_expired_embargo_invalid_date(work):
+    """日付として読み込めない利用可能日は、警告を表示して無視する"""
+    path = write_entry(work, "1_invalid", available("2016年4月"))
+    result = runner.invoke(app, ["check-expired-embargo"])
+    assert result.exit_code == 0, result.output
+    assert (
+        f"警告: 利用可能日 2016年4月 を日付として読み込めませんでした。{path.relative_to(work.parent)}"
+        in result.output
+    )
+
+
+def test_check_expired_embargo_dir(work):
+    """--dir で指定したフォルダの資料をチェックする"""
+    write_entry(work, "1_work", available("2016-04-01"))
+    write_entry(work.parent / "archive", "2_archive", available("2016-04-01"))
+    result = runner.invoke(app, ["check-expired-embargo", "--dir", "archive"])
+    assert result.output.splitlines() == ["2016-04-01\tarchive/2_archive/jpcoar20.yaml"]
+
+
+def test_check_expired_embargo_missing_dir(work):
+    result = runner.invoke(app, ["check-expired-embargo", "--dir", "missing"])
+    assert result.exit_code == 1
+    assert "エラー: フォルダ missing がありません。" in result.output
+
+
+def test_check_expired_embargo_update(work):
+    """--update でエンバーゴ期間が終了している資料のみ open access に更新する"""
+    expired = write_entry(
+        work,
+        "1_expired",
+        "\n".join([available('"2015-01-01"'), available("2016-04-01")]),
+    )
+    future = write_entry(work, "2_future", available("2999-01-01"))
+    future_before = future.read_text(encoding="utf-8")
+
+    result = runner.invoke(app, ["check-expired-embargo", "--update"])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[0] == ("2016-04-01\twork/1_expired/jpcoar20.yaml")
+
+    # access_rights のみを変更し、コメントや引用符は保持する
+    assert expired.read_text(encoding="utf-8") == YAML_TEMPLATE.format(
+        access_rights="open access",
+        dates="\n".join([available('"2015-01-01"'), available("2016-04-01")]),
+    )
+    assert future.read_text(encoding="utf-8") == future_before
+
+    # 更新後は出力されない
+    result = runner.invoke(app, ["check-expired-embargo"])
+    assert result.output == ""

@@ -293,7 +293,7 @@ def generate(entry, base_url):
                             "nameIdentifierURI": d_identifier["identifier"],
                         },
                     )
-                    name_identifier.text = name_identifier["identifier"]
+                    name_identifier.text = d_identifier["identifier"]
             # 権利者名
             # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.2
             if d.get("rights_holder_name"):
@@ -810,7 +810,9 @@ def add_contributor(entry, root):
                 )
                 elem_contributor_alternative.text = contributor_alternative["name"]
                 if contributor_alternative.get("lang") is not None:
-                    elem_contributor_alternative.set("xml:lang", given_name["lang"])
+                    elem_contributor_alternative.set(
+                        "xml:lang", contributor_alternative["lang"]
+                    )
 
         # 寄与者所属
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/4-.6
@@ -841,11 +843,16 @@ def add_contributor(entry, root):
 
 
 def add_jpcoar_publisher(entry, root):
+    """出版者情報をメタデータに追加する
+
+    出版者名・出版者注記・出版地・出版地（国名コード）はいずれも任意の項目のため、
+    記述されていない項目は出力しない
+    """
     for d in entry["jpcoar_publisher"]:
         jpcoar_publisher = ET.SubElement(root, ET.QName(ns["jpcoar"], "publisher"))
         # 出版者名
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.1
-        for d_name in d["publisher_name"]:
+        for d_name in d.get("publisher_name") or []:
             jpcoar_publisher_name = ET.SubElement(
                 jpcoar_publisher, ET.QName(ns["jpcoar"], "publisherName")
             )
@@ -855,7 +862,7 @@ def add_jpcoar_publisher(entry, root):
 
         # 出版者注記
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.2
-        for d_description in d["publisher_description"]:
+        for d_description in d.get("publisher_description") or []:
             jpcoar_publisher_description = ET.SubElement(
                 jpcoar_publisher, ET.QName(ns["jpcoar"], "publisherDescription")
             )
@@ -865,7 +872,7 @@ def add_jpcoar_publisher(entry, root):
 
         # 出版地
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.3
-        for d_location in d["location"]:
+        for d_location in d.get("location") or []:
             jpcoar_publisher_location = ET.SubElement(
                 jpcoar_publisher, ET.QName(ns["dcndl"], "location")
             )
@@ -875,7 +882,7 @@ def add_jpcoar_publisher(entry, root):
 
         # 出版地（国名コード）
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.4
-        for d_place in d["publication_place"]:
+        for d_place in d.get("publication_place") or []:
             jpcoar_publisher_place = ET.SubElement(
                 jpcoar_publisher, ET.QName(ns["dcndl"], "publicationPlace")
             )
@@ -917,13 +924,15 @@ def add_geo_location(entry, root):
             geo_location_point_longitude = ET.SubElement(
                 geo_location_point, ET.QName(ns["datacite"], "pointLongitude")
             )
-            geo_location_point_longitude.text = d["geo_location_point"][
-                "point_longitude"
-            ]
+            geo_location_point_longitude.text = str(
+                d["geo_location_point"]["point_longitude"]
+            )
             geo_location_point_latitude = ET.SubElement(
                 geo_location_point, ET.QName(ns["datacite"], "pointLatitude")
             )
-            geo_location_point_latitude.text = d["geo_location_point"]["point_latitude"]
+            geo_location_point_latitude.text = str(
+                d["geo_location_point"]["point_latitude"]
+            )
 
         # 位置情報（空間）
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/22-.2
