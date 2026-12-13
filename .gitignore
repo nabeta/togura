@@ -11,6 +11,3 @@ config.yaml
 
 # JaLCのXSDスキーマ（テスト用、ローカルのみ）
 tests/jalc/
-
-# JPCOARのXSDとサンプルXML（テスト用、ローカルのみ）
-tests/jpcoar/

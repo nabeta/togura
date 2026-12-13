@@ -10,7 +10,7 @@ from togura import migrate
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLES_DIR = ROOT / "src" / "togura" / "samples"
-XML_DIR = ROOT / "tests" / "samples"
+XML_DIR = ROOT / "tests" / "jpcoar" / "schema" / "2.0" / "samples"
 
 # 変換元のXMLのファイル名（拡張子なし）は、サンプルYAMLのディレクトリ名と同じ
 CASES = sorted(
