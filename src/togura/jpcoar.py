@@ -653,11 +653,10 @@ def generate(entry, base_url):
 def add_creator(entry, root):
     """作成者をメタデータに追加する"""
     for creator in entry["creator"]:
-        elem_creator = ET.SubElement(
-            root,
-            ET.QName(ns["jpcoar"], "creator"),
-            {"creatorType": creator.get("creator_type", "著")},
-        )
+        elem_creator = ET.SubElement(root, ET.QName(ns["jpcoar"], "creator"))
+        # 作成者種別が空の場合はcreatorType属性を出力しない
+        if creator.get("creator_type"):
+            elem_creator.set("creatorType", creator["creator_type"])
         # 作成者識別子
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/3-.1
         if creator.get("name_identifier"):

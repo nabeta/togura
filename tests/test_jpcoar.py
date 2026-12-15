@@ -56,16 +56,15 @@ def test_creator_type_uses_yaml_value():
     assert creators[0].get("creatorType") == "編"
 
 
-def test_creator_type_defaults_to_author():
-    creators = build_creators([{}])
-    assert creators[0].get("creatorType") == "著"
+@pytest.mark.parametrize("creator", [{}, {"creator_type": None}, {"creator_type": ""}])
+def test_creator_type_omitted_when_empty(creator):
+    creators = build_creators([creator])
+    assert "creatorType" not in creators[0].attrib
 
 
 def test_creator_type_is_per_creator():
-    creators = build_creators(
-        [{"creator_type": "編"}, {"creator_type": "訳"}, {}]
-    )
-    assert [c.get("creatorType") for c in creators] == ["編", "訳", "著"]
+    creators = build_creators([{"creator_type": "編"}, {"creator_type": "訳"}, {}])
+    assert [c.get("creatorType") for c in creators] == ["編", "訳", None]
 
 
 def test_generate():
