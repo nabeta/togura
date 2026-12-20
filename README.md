@@ -211,6 +211,7 @@ Toguraによるリポジトリの構築処理が完了しました。
     - `ro-crate-preview.html`: メタデータを表示するためのHTMLファイル。[RO-Crate](https://www.researchobject.org/ro-crate/)の規格に則ったファイル名になっています
     - `ro-crate-metadata.json`: RO-CrateのメタデータJSONファイル
     - `jpcoar20.xml`: JPCOARスキーマのXMLファイル
+    - `manifest.json`: [IIIF Presentation API 3.0](https://iiif.io/api/presentation/3.0/)のマニフェストファイル。画像ファイルを登録した資料のみ作成されます
 
 メタデータの編集は`work`フォルダの中のファイルのみを用いて行います。`public`フォルダの中に作成されたファイルは編集しないでください。編集しても、再度`uv run togura generate`コマンドを実行することで上書きされます。
 

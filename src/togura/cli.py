@@ -16,7 +16,7 @@ import xmlschema
 from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
-from togura import html, importer, jalc, jpcoar, resourcesync, ro_crate
+from togura import html, iiif, importer, jalc, jpcoar, resourcesync, ro_crate
 from togura.config import Config, write_config
 
 __version__ = metadata.version("togura")
@@ -287,13 +287,15 @@ def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
 
 
 def generate_entry_files(path: Path, entry: dict, output_dir: Path, base_url: str):
-    """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XMLを出力する"""
+    """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XML、IIIFマニフェストを出力する"""
     yaml_path = path / "jpcoar20.yaml"
     try:
         root = jpcoar.generate(entry, base_url)
         jpcoar.add_directory_file(path, entry, root, base_url)
         ro_crate.generate(path, output_dir, root)
         jalc.generate(path, output_dir, base_url)
+        # 画像ファイルがある資料のみ、jpcoar20.xml と同じフォルダにIIIFマニフェストを出力する
+        iiif.generate(path, output_dir, entry, base_url)
     except KeyError as e:
         typer.echo(f"以下のメタデータの{e}にエラーがあります。", err=True)
         typer.echo(yaml_path, err=True)

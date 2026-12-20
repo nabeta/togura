@@ -122,6 +122,20 @@ def test_generate_mirador_url(site):
     assert f'<script src="{MIRADOR_URL}"></script>' in show
 
 
+def test_generate_iiif_manifest(site):
+    """出力したIIIFマニフェストがあれば、IIIFビューアで表示する"""
+    data_dir, output_dir = site
+    add_entry(data_dir, "1_a")
+    add_entry(data_dir, "2_b")
+    (output_dir / "1").mkdir(parents=True)
+    (output_dir / "1" / "manifest.json").write_text("{}", encoding="utf-8")
+    html.generate(data_dir, output_dir, BASE_URL)
+    show1 = (output_dir / "1" / "ro-crate-preview.html").read_text(encoding="utf-8")
+    show2 = (output_dir / "2" / "ro-crate-preview.html").read_text(encoding="utf-8")
+    assert f'{{ manifestId: "{BASE_URL}/1/manifest.json" }}' in show1
+    assert "iiif-viewer" not in show2
+
+
 def test_template_dir(tmp_path, monkeypatch):
     """実行時のフォルダに templates があれば使用し、なければToguraのテンプレートを使用する"""
     monkeypatch.chdir(tmp_path)

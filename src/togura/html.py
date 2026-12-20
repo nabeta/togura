@@ -9,6 +9,7 @@ from jinja2 import Environment, FileSystemLoader
 from more_itertools import chunked
 from ruamel.yaml import YAML
 
+from togura import iiif
 from togura.config import Config
 
 logger = getLogger(__name__)
@@ -137,6 +138,12 @@ def generate(data_dir, output_dir, base_url, per_page=100):
         entry["id"] = path.name.split("_")[0]
         entries.append(entry)
         (output_dir / entry["id"]).mkdir(parents=True, exist_ok=True)
+        # generate コマンドで出力したIIIFマニフェスト（画像ファイルのある資料のみ）
+        iiif_manifest = (
+            iiif.manifest_url(base_url, entry["id"])
+            if (output_dir / entry["id"] / iiif.MANIFEST_FILENAME).is_file()
+            else None
+        )
         write_html(
             output_dir / entry["id"] / "ro-crate-preview.html",
             env.get_template("show.j2").render(
@@ -145,6 +152,7 @@ def generate(data_dir, output_dir, base_url, per_page=100):
                 base_url=base_url,
                 site_name=conf.site_name,
                 mirador_url=conf.mirador_url,
+                iiif_manifest=iiif_manifest,
             ),
         )
 

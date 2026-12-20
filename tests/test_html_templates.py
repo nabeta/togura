@@ -881,3 +881,39 @@ def test_show_iiif_viewer_escapes_manifest(env):
     script = source[source.index("Mirador.viewer") :]
     assert "</script><script>alert(1)" not in script.split("</script>")[0]
     assert "\\u003c/script\\u003e" in script
+
+
+def test_show_iiif_viewer_generated_manifest(env):
+    """generate コマンドで出力したマニフェストを、メタデータのマニフェストより先に表示する"""
+    entry = minimal_entry(
+        file=[{"object_type": "iiif", "uri": "https://example.jp/iiif/1/manifest"}]
+    )
+    generated = f"{BASE_URL}/1/manifest.json"
+    source = env.get_template("show.j2").render(
+        entry=entry,
+        files=[],
+        base_url=BASE_URL,
+        site_name=SITE_NAME,
+        mirador_url=MIRADOR_SCRIPT,
+        iiif_manifest=generated,
+    )
+    assert re.findall(r'manifestId: "([^"]+)"', source) == [
+        generated,
+        "https://example.jp/iiif/1/manifest",
+    ]
+
+
+def test_show_iiif_viewer_generated_manifest_only(env):
+    """メタデータにマニフェストがなくても、出力したマニフェストがあれば表示する"""
+    entry = load_sample(PACKAGE_DIR / "samples" / "01_departmental_bulletin_paper_oa")
+    source = env.get_template("show.j2").render(
+        entry=entry,
+        files=[],
+        base_url=BASE_URL,
+        site_name=SITE_NAME,
+        mirador_url=MIRADOR_SCRIPT,
+        iiif_manifest=f"{BASE_URL}/1/manifest.json",
+    )
+    assert re.findall(r'manifestId: "([^"]+)"', source) == [
+        f"{BASE_URL}/1/manifest.json"
+    ]
