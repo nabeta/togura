@@ -33,6 +33,7 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
 - Toguraの画面のデザインを変更するには、HTMLテンプレートファイルを直接編集する必要があります。
 - Togura自体に検索機能はありません。作業中のファイルは自分のパソコンの検索機能、公開中のファイルはCiNii Researchなどのハーベスト先や検索エンジンで検索する必要があります。
 - Togura自体に利用統計機能はありません。別途Google Analyticsなどのアクセス統計機能を用意する必要があります。
+- Togura自体にファイルのアップロード機能はありません。研究者によるセルフアーカイブを実現するには、別途アップロード用のフォームを用意する必要があります。
 
 ## 使い方
 
@@ -471,11 +472,9 @@ metadataPrefix arguments results in an empty list.
 
 ## TODO
 
-- `jpcoar20.yaml`のプロパティ名を整理する
-- ResourceSyncの`changelist.xml`を作成できるようにする
 - RO-Crateで出力する項目を追加する
 - [JaLCのWebAPI](https://japanlinkcenter.org/top/material/service_technical.html)を用いてDOIを直接付与できるようにする
-- CiNiiやJaLC、CrossrefやDataCiteの書誌情報を用いて、自動的にメタデータのYAMLファイルを作成する
+- JaLCやCrossref、DataCiteの書誌情報を用いて、自動的にメタデータのYAMLファイルを作成する
 - [GakuNin RDMのコマンドラインツール](https://support.rdm.nii.ac.jp/usermanual/Setting-07/)と連携して、GakuNin RDMからファイルとメタデータの情報を取得する
 
 ## 使い方の質問
