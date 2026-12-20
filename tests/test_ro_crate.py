@@ -380,11 +380,8 @@ def test_files_have_sha256(tmp_path, monkeypatch):
     data_dir.mkdir(parents=True)
     with open(data_dir / "jpcoar20.yaml", "w", encoding="utf-8") as f:
         YAML().dump(entry, f)
-    (data_dir / "data").mkdir()
-    (data_dir / "data" / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
-    (data_dir / "data" / "paper.pdf").write_bytes(
-        b"%PDF-1.7\n" + bytes(range(256)) * 100
-    )
+    (data_dir / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (data_dir / "paper.pdf").write_bytes(b"%PDF-1.7\n" + bytes(range(256)) * 100)
     entry["id"] = "1"
     ro_crate.generate(
         str(data_dir), str(tmp_path / "public"), jpcoar.generate(entry, BASE_URL)

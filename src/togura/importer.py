@@ -14,7 +14,6 @@ from ruamel.yaml import YAML
 
 from togura import cinii
 from togura.config import Config
-from togura.jpcoar import DATA_DIR
 
 logger = getLogger(__name__)
 logger.setLevel(DEBUG)
@@ -128,11 +127,10 @@ def dir_title(title):
 
 
 def write_entry(work_dir, entry_id, entry):
-    """資料のフォルダと、資料のファイルを保存する data サブフォルダを作成し、
-    jpcoar20.yaml を書き出す。書き出したファイルのパスを返す"""
+    """資料のフォルダを作成し、jpcoar20.yaml を書き出す。書き出したファイルのパスを返す"""
     title = entry["title"][0]["title"] if entry.get("title") else None
     dir_path = work_dir / f"{entry_id}_{dir_title(title)}"
-    (dir_path / DATA_DIR).mkdir(parents=True, exist_ok=True)
+    dir_path.mkdir(parents=True, exist_ok=True)
     path = dir_path / "jpcoar20.yaml"
     with open(path, "w", encoding="utf-8") as f:
         f.write(YAML_SCHEMA_HEADER)

@@ -7,8 +7,6 @@ import requests
 from oaipmh_scythe import Scythe
 from ruamel.yaml import YAML
 
-from togura.jpcoar import DATA_DIR
-
 logger = getLogger(__name__)
 logger.setLevel(DEBUG)
 
@@ -1207,11 +1205,8 @@ def migrate(
                 ):
                     response = requests.get(file["uri"], allow_redirects=False)
                     if response.status_code == requests.codes.ok:
-                        # 資料のファイルは data サブフォルダに保存する
-                        file_dir = f"{dir_name}/{DATA_DIR}"
-                        os.makedirs(file_dir, exist_ok=True)
                         with open(
-                            f"{file_dir}/{file['uri'].split('/')[-1]}", "wb"
+                            f"{dir_name}/{file['uri'].split('/')[-1]}", "wb"
                         ) as f:
                             f.write(response.content)
                             logger.debug(f"downloaded {file['uri']}")

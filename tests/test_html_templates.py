@@ -572,8 +572,7 @@ def test_generate(tmp_path, monkeypatch):
     output_dir = tmp_path / "public"
     for path in SAMPLE_DIRS[:3]:
         shutil.copytree(path, data_dir / path.name)
-    (data_dir / SAMPLE_DIRS[0].name / "data").mkdir(exist_ok=True)
-    (data_dir / SAMPLE_DIRS[0].name / "data" / "fulltext.pdf").write_bytes(b"%PDF")
+    (data_dir / SAMPLE_DIRS[0].name / "fulltext.pdf").write_bytes(b"%PDF")
     monkeypatch.setattr(html, "Config", StubConfig)
 
     html.generate(data_dir, output_dir, BASE_URL, per_page=2)

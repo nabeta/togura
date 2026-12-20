@@ -60,11 +60,9 @@ def test_generate(project):
 
 
 def test_generate_copies_files_to_data_dir(project):
-    """work の資料のフォルダの data フォルダのファイルを public の data フォルダに出力し、
-    メタデータのファイルは資料のフォルダに出力する"""
+    """資料のファイルは data サブフォルダに出力し、メタデータのファイルは資料のフォルダに出力する"""
     work = add_work(project, "1_bulletin")
-    (work / "data").mkdir()
-    (work / "data" / "fulltext.pdf").write_bytes(b"%PDF")
+    (work / "fulltext.pdf").write_bytes(b"%PDF")
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
     entry_dir = project / "public" / "1"
@@ -81,30 +79,6 @@ def test_generate_copies_files_to_data_dir(project):
     assert "https://togura.example.jp/1/data/fulltext.pdf" in jpcoar_xml
     show = (entry_dir / "ro-crate-preview.html").read_text(encoding="utf-8")
     assert 'href="./data/fulltext.pdf"' in show
-
-
-@pytest.mark.parametrize("name", ["fulltext.pdf", "files"])
-def test_generate_file_outside_data_dir(project, name):
-    """資料のフォルダに jpcoar20.yaml と data フォルダ以外があれば、何も出力せずに終了する"""
-    work = add_work(project, "1_bulletin")
-    if name == "files":
-        (work / name).mkdir()
-    else:
-        (work / name).write_bytes(b"%PDF")
-    result = runner.invoke(app, ["generate"])
-    assert result.exit_code == 1
-    assert f"資料のフォルダ 1_bulletin に {name} があります" in result.output
-    assert "1_bulletin/data フォルダの中に保存してください" in result.output
-    assert not (project / "public" / "1").exists()
-
-
-def test_generate_without_data_dir(project):
-    """data フォルダがなくても出力できる。隠しファイルは無視する"""
-    work = add_work(project, "1_bulletin")
-    (work / ".DS_Store").write_bytes(b"\x00")
-    result = runner.invoke(app, ["generate"])
-    assert result.exit_code == 0, result.output
-    assert not (project / "public" / "1" / "data").exists()
 
 
 @pytest.mark.parametrize("dir_name", ["abc_bulletin", "1a_bulletin", "１_bulletin"])

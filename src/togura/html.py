@@ -10,7 +10,6 @@ from more_itertools import chunked
 from ruamel.yaml import YAML
 
 from togura.config import Config
-from togura.jpcoar import data_files
 
 logger = getLogger(__name__)
 logger.setLevel(DEBUG)
@@ -57,8 +56,14 @@ def entry_sort_key(path: Path):
 
 
 def entry_files(path: Path) -> list[str]:
-    """資料のフォルダの data サブフォルダのファイル名の一覧。隠しファイルは除く"""
-    return [file.name for file in data_files(path)]
+    """資料のフォルダのファイル名の一覧。メタデータのファイルと隠しファイルは除く"""
+    return sorted(
+        file.name
+        for file in path.iterdir()
+        if file.is_file()
+        and file.name != "jpcoar20.yaml"
+        and not file.name.startswith(".")
+    )
 
 
 @dataclass(frozen=True)

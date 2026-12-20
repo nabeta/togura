@@ -311,8 +311,6 @@ def test_import(project, fake_works):
     assert "null" not in text
     assert load_yaml(path) == importer.generate_entry(WORK_A)
     assert str(path) in result.output
-    # 資料のファイルを保存する data フォルダも作成する
-    assert (path.parent / "data").is_dir()
 
 
 def test_import_entry_can_be_generated(project, fake_works):
