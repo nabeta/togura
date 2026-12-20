@@ -79,6 +79,7 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
     - OpenAlexのAPIキー: [OpenAlex](https://openalex.org/)のWebAPIを用いてメタデータを検索する際に使用するAPIキーです。OpenAlexからのメタデータの取得を行わない場合は、空欄でかまいません。
     - CiNii ResearchのAPIキー: [CiNii Research](https://cir.nii.ac.jp/)からメタデータを取得する際に使用するアプリケーションID（`appid`）です。CiNii Researchからのメタデータの取得を行わない場合は、空欄でかまいません。
     - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/member_type.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
+    - MiradorのURL: IIIFビューア[Mirador](https://projectmirador.org/)のURLです。IIIFビューアの機能を使用する場合に指定します。機能を使用しない場合は、空欄でかまいません。
 1. VSCodeのメニューで「ファイル」→「名前をつけてワークスペースを保存」を選び、そのまま「保存」を選びます。
 
 リポジトリの名称などを変更したい場合は、再度`togura setup`コマンドを実行してください。再度実行した場合、設定済みの値が初期値として表示されますので、変更しない項目は空欄のままでかまいません。
@@ -210,6 +211,7 @@ Toguraによるリポジトリの構築処理が完了しました。
     - `ro-crate-preview.html`: メタデータを表示するためのHTMLファイル。[RO-Crate](https://www.researchobject.org/ro-crate/)の規格に則ったファイル名になっています
     - `ro-crate-metadata.json`: RO-CrateのメタデータJSONファイル
     - `jpcoar20.xml`: JPCOARスキーマのXMLファイル
+    - `manifest.json`: [IIIF Presentation API 3.0](https://iiif.io/api/presentation/3.0/)のマニフェストファイル。画像ファイルを登録した資料のみ作成されます
 
 メタデータの編集は`work`フォルダの中のファイルのみを用いて行います。`public`フォルダの中に作成されたファイルは編集しないでください。編集しても、再度`uv run togura generate`コマンドを実行することで上書きされます。
 

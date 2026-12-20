@@ -142,3 +142,23 @@
     <a href="resourcelist.xml">ResourceSync XML</a>
   {% endcall %}
 {% endmacro %}
+
+{# IIIFビューア（Mirador）。manifests はIIIFマニフェストのURLの一覧 #}
+{# mirador_url はビューアのJavaScriptのURL（config.yaml の mirador_url）。別のビューアを使う場合は、このマクロを変更する #}
+{% macro iiif_viewer(manifests, mirador_url) %}
+  <div id="iiif-viewer" class="border rounded mb-3" style="position: relative; height: 600px;"></div>
+  <noscript>
+    <p>IIIFビューアを表示するにはJavaScriptを有効にしてください。</p>
+  </noscript>
+  <script src="{{ mirador_url }}"></script>
+  <script>
+    Mirador.viewer({
+      id: "iiif-viewer",
+      windows: [
+        {% for manifest in manifests %}
+          { manifestId: {{ manifest|tojson }} },
+        {% endfor %}
+      ],
+    });
+  </script>
+{% endmacro %}

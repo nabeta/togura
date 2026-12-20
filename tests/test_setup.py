@@ -19,10 +19,11 @@ DEFAULT_CONFIG = {
     "cinii_api_key": "",
     "jalc_site_id": "SI/togura.dummy",
     "logo_filename": "logo.png",
+    "mirador_url": "",
 }
 
 
-def run_setup(lines=("",) * 5, api_keys=("", ""), args=()):
+def run_setup(lines=("",) * 6, api_keys=("", ""), args=()):
     """setup を実行する。api_keys はOpenAlexとCiNii ResearchのAPIキー（画面に表示しない入力）"""
     with patch("togura.cli.pwinput.pwinput", side_effect=list(api_keys)) as pwinput:
         result = runner.invoke(app, ["setup", *args], input="\n".join(lines) + "\n")
@@ -98,6 +99,7 @@ def test_setup_custom_values(tmp_path, monkeypatch):
             "https://repo.example.ac.jp",
             "repo@example.ac.jp",
             "SI/example",
+            " https://cdn.example.jp/mirador.min.js ",
         ],
         api_keys=(" secret ", " cinii-secret "),
     )
@@ -111,6 +113,7 @@ def test_setup_custom_values(tmp_path, monkeypatch):
         "cinii_api_key": "cinii-secret",
         "jalc_site_id": "SI/example",
         "logo_filename": "logo.png",
+        "mirador_url": "https://cdn.example.jp/mirador.min.js",
     }
 
 
@@ -127,6 +130,7 @@ def test_setup_is_idempotent(tmp_path, monkeypatch):
             "https://repo.example.ac.jp",
             "a@example.ac.jp",
             "SI/example",
+            "https://cdn.example.jp/mirador.min.js",
         ],
         api_keys=("secret", "cinii-secret"),
     )
@@ -145,11 +149,12 @@ def test_setup_uses_current_config_as_defaults(tmp_path, monkeypatch):
             "https://repo.example.ac.jp",
             "a@example.ac.jp",
             "SI/example",
+            "https://cdn.example.jp/mirador.min.js",
         ],
         api_keys=("secret", "cinii-secret"),
     )
     # 組織名とメールアドレスのみ変更する
-    result = run_setup(["鳥座大学", "", "", "b@example.ac.jp", ""])
+    result = run_setup(["鳥座大学", "", "", "b@example.ac.jp", "", ""])
     config = load_config(tmp_path / "config.yaml")
     assert config["organization"] == "鳥座大学"
     # 設定済みの名称は組織名から作り直さない
@@ -159,6 +164,7 @@ def test_setup_uses_current_config_as_defaults(tmp_path, monkeypatch):
     assert config["openalex_api_key"] == "secret"
     assert config["cinii_api_key"] == "cinii-secret"
     assert config["jalc_site_id"] == "SI/example"
+    assert config["mirador_url"] == "https://cdn.example.jp/mirador.min.js"
     assert "初期値: 例示大学リポジトリ" in result.output
     assert "初期値: https://repo.example.ac.jp" in result.output
 
@@ -258,7 +264,7 @@ def test_setup_skip_config_dir(tmp_path, monkeypatch):
 def test_setup_skip_config_keeps_existing_config(tmp_path, monkeypatch):
     """--skip-config では、設定済みの設定ファイルを変更しない"""
     monkeypatch.chdir(tmp_path)
-    run_setup(["例示大学", "", "", "", ""], api_keys=("secret", ""))
+    run_setup(["例示大学", "", "", "", "", ""], api_keys=("secret", ""))
     before = snapshot(tmp_path)
     result = runner.invoke(app, ["setup", "--skip-config"])
     assert result.exit_code == 0, result.output

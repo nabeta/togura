@@ -47,3 +47,9 @@ class Config:
         """CiNii ResearchのAPIキー（appid）。設定されていなければ空文字列"""
         entry = getattr(self, "entry", None) or {}
         return entry.get("cinii_api_key") or ""
+
+    @property
+    def mirador_url(self):
+        """IIIFビューア（Mirador）のJavaScriptのURL。設定されていなければ空文字列"""
+        entry = getattr(self, "entry", None) or {}
+        return entry.get("mirador_url") or ""

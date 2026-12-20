@@ -57,6 +57,21 @@ def test_generate(project):
             assert (project / "public" / entry_id / name).is_file()
     for name in ["index.html", "resourcelist.xml", "changelist.xml"]:
         assert (project / "public" / name).is_file()
+    # 画像ファイルのない資料には、IIIFマニフェストを出力しない
+    assert not (project / "public" / "1" / "manifest.json").exists()
+
+
+def test_generate_iiif_manifest(project):
+    """画像ファイルのある資料には、jpcoar20.xml と同じフォルダにIIIFマニフェストを出力する"""
+    from PIL import Image
+
+    work = add_work(project, "1_image")
+    Image.new("RGB", (10, 20)).save(work / "page1.png")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    entry_dir = project / "public" / "1"
+    assert (entry_dir / "jpcoar20.xml").is_file()
+    assert (entry_dir / "manifest.json").is_file()
 
 
 def test_generate_copies_files_to_data_dir(project):

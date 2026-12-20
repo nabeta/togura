@@ -12,6 +12,7 @@ def test_generate_creates_files(tmp_path: Path, monkeypatch: MonkeyPatch):
     class DummyConf:
         base_url = "https://example.test"
         site_name = "TestSite"
+        mirador_url = "https://example.test/mirador.min.js"
 
     monkeypatch.setattr(html, "Config", lambda: DummyConf())
 
