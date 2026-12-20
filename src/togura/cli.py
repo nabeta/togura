@@ -385,12 +385,32 @@ def migrate(
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
     """
 
-    migrate_repository.migrate(
+    problems = migrate_repository.migrate(
         base_url, metadata_prefix, date_from, date_until, export_dir, metadata_only
     )
 
+    skipped = [problem for problem in problems if not problem.error]
+    errors = [problem for problem in problems if problem.error]
+    if skipped:
+        typer.echo(
+            f"警告: {len(skipped)}件のファイルは、アクセスが制限されているなどの理由でダウンロードしませんでした。",
+            err=True,
+        )
+        for problem in skipped:
+            typer.echo(f"  {problem.url}（{problem.reason}）", err=True)
+    if errors:
+        typer.echo(
+            f"エラー: {len(errors)}件のファイルを正しくダウンロードできませんでした。"
+            "途中までダウンロードしたファイルは保存していません。"
+            "時間をおいて、再度 migrate コマンドを実行してください。",
+            err=True,
+        )
+        for problem in errors:
+            typer.echo(f"  {problem.url}（{problem.reason}）", err=True)
+            typer.echo(f"    保存先: {problem.dir_name}", err=True)
+        raise typer.Exit(code=1)
+
     typer.echo("Toguraによるリポジトリの移行処理が完了しました。")
-    typer.Exit(code=0)
 
 
 def parse_w3cdtf(value) -> date | None:
