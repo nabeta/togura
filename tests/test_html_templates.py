@@ -566,6 +566,7 @@ def test_paginate_invalid_per_page(per_page):
 class StubConfig:
     site_name = SITE_NAME
     base_url = BASE_URL
+    mirador_url = ""
 
 
 def test_generate(tmp_path, monkeypatch):
@@ -790,9 +791,13 @@ def test_index_title_link_has_no_surrounding_space(
 MIRADOR_SCRIPT = "https://cdn.jsdelivr.net/npm/mirador@3/dist/mirador.min.js"
 
 
-def render_show_source(env, entry):
+def render_show_source(env, entry, mirador_url=MIRADOR_SCRIPT):
     return env.get_template("show.j2").render(
-        entry=entry, files=[], base_url=BASE_URL, site_name=SITE_NAME
+        entry=entry,
+        files=[],
+        base_url=BASE_URL,
+        site_name=SITE_NAME,
+        mirador_url=mirador_url,
     )
 
 
@@ -820,6 +825,28 @@ def test_show_without_iiif_viewer(env):
     source = render_show_source(env, entry)
     assert "iiif-viewer" not in source
     assert "mirador" not in source
+
+
+def test_show_without_mirador_url(env):
+    """mirador_url が空欄なら、IIIFマニフェストがあってもIIIFビューアを表示しない"""
+    entry = load_sample(PACKAGE_DIR / "samples" / "12_digital_archive")
+    source = render_show_source(env, entry, mirador_url="")
+    assert "iiif-viewer" not in source
+    assert "Mirador" not in source
+    # ファイル情報にはマニフェストのURLを表示する
+    assert "https://kokusho.nijl.ac.jp/biblio/200017323/manifest" in [
+        a.attrs.get("href") for a in parse(source).iter("a")
+    ]
+
+
+def test_show_iiif_viewer_custom_url(env):
+    """MiradorのJavaScriptは、設定（mirador_url）のURLから読み込む"""
+    entry = load_sample(PACKAGE_DIR / "samples" / "12_digital_archive")
+    url = "https://cdn.example.jp/mirador/4.0.0/mirador.min.js"
+    doc = parse(render_show_source(env, entry, mirador_url=url))
+    assert [s.attrs.get("src") for s in doc.iter("script") if s.attrs.get("src")] == [
+        url
+    ]
 
 
 def test_show_iiif_viewer_manifests(env):

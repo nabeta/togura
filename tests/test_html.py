@@ -16,11 +16,13 @@ def test_filename():
 
 BASE_URL = "https://repository.example.jp"
 SITE_NAME = "テストリポジトリ"
+MIRADOR_URL = "https://mirador.example.jp/mirador.min.js"
 
 
 class StubConfig:
     site_name = SITE_NAME
     base_url = "https://config.example.jp"
+    mirador_url = MIRADOR_URL
 
 
 @pytest.fixture
@@ -107,6 +109,17 @@ def test_generate_files_and_base_url(site):
     assert re.findall(r'href="\./([^"]+)"', show) == ["a.csv", "b.pdf"]
     assert f"{BASE_URL}/1/ro-crate-preview.html" in show
     assert "config.example.jp" not in show
+
+
+def test_generate_mirador_url(site):
+    """IIIFマニフェストがあれば、設定の mirador_url からMiradorを読み込む"""
+    data_dir, output_dir = site
+    path = add_entry(data_dir, "1_a")
+    with open(path / "jpcoar20.yaml", "a", encoding="utf-8") as f:
+        f.write("file:\n- object_type: iiif\n  uri: https://example.jp/iiif/manifest\n")
+    html.generate(data_dir, output_dir, BASE_URL)
+    show = (output_dir / "1" / "ro-crate-preview.html").read_text(encoding="utf-8")
+    assert f'<script src="{MIRADOR_URL}"></script>' in show
 
 
 def test_template_dir(tmp_path, monkeypatch):

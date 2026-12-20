@@ -176,6 +176,12 @@ def setup(
         f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {default_jalc_site_id}）:",
         default_jalc_site_id,
     )
+    current_mirador_url = config.get("mirador_url") or ""
+    mirador_url = ask(
+        "IIIFビューア（Mirador）のJavaScriptのURLを入力してください。IIIFビューアを使用しない場合は、空欄のままでかまいません"
+        + (f"（初期値: {current_mirador_url}）:" if current_mirador_url else ":"),
+        current_mirador_url,
+    )
 
     # 質問していない設定（logo_filename など）は、設定済みの値を残す
     config.update(
@@ -187,6 +193,7 @@ def setup(
             "openalex_api_key": openalex_api_key,
             "cinii_api_key": cinii_api_key,
             "jalc_site_id": jalc_site_id,
+            "mirador_url": mirador_url,
         }
     )
     config.setdefault("logo_filename", DEFAULT_LOGO_FILENAME)

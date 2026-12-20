@@ -144,6 +144,7 @@ def generate(data_dir, output_dir, base_url, per_page=100):
                 files=entry_files(path),
                 base_url=base_url,
                 site_name=conf.site_name,
+                mirador_url=conf.mirador_url,
             ),
         )
 

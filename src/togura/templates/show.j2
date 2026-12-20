@@ -12,10 +12,10 @@
     {{ base_url }}/{{ entry.id }}/ro-crate-preview.html
   </p>
 
-  {# IIIFマニフェスト（object_type が iiif のファイル）があれば、IIIFビューアで表示する #}
+  {# IIIFマニフェスト（object_type が iiif のファイル）があり、mirador_url が設定されていれば、IIIFビューアで表示する #}
   {% set iiif_manifests = (entry.file or [])|selectattr("object_type", "equalto", "iiif")|selectattr("uri")|map(attribute="uri")|list %}
-  {% if iiif_manifests %}
-    {{ m.iiif_viewer(iiif_manifests) }}
+  {% if iiif_manifests and mirador_url %}
+    {{ m.iiif_viewer(iiif_manifests, mirador_url) }}
   {% endif %}
 
   {% call m.field("ファイル情報", 43) %}

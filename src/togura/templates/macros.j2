@@ -144,13 +144,13 @@
 {% endmacro %}
 
 {# IIIFビューア（Mirador）。manifests はIIIFマニフェストのURLの一覧 #}
-{# ビューアのJavaScriptはCDNから読み込む。別のバージョンやビューアを使う場合は、このマクロを変更する #}
-{% macro iiif_viewer(manifests) %}
+{# mirador_url はビューアのJavaScriptのURL（config.yaml の mirador_url）。別のビューアを使う場合は、このマクロを変更する #}
+{% macro iiif_viewer(manifests, mirador_url) %}
   <div id="iiif-viewer" class="border rounded mb-3" style="position: relative; height: 600px;"></div>
   <noscript>
     <p>IIIFビューアを表示するにはJavaScriptを有効にしてください。</p>
   </noscript>
-  <script src="https://cdn.jsdelivr.net/npm/mirador@3/dist/mirador.min.js"></script>
+  <script src="{{ mirador_url }}"></script>
   <script>
     Mirador.viewer({
       id: "iiif-viewer",
