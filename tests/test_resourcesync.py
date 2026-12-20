@@ -1,6 +1,7 @@
 """resourcesync.py のテスト"""
 
 import datetime
+import hashlib
 import os
 import re
 import shutil
@@ -44,7 +45,9 @@ def add_entry(parent: Path, name: str, modified: datetime.datetime) -> Path:
 def add_output(output_dir: Path, entry_id: str):
     """公開用のフォルダに資料のJPCOARスキーマのXMLファイルを作成する"""
     (output_dir / entry_id).mkdir(parents=True)
-    (output_dir / entry_id / "jpcoar20.xml").write_text("<jpcoar/>", encoding="utf-8")
+    (output_dir / entry_id / "jpcoar20.xml").write_text(
+        f"<jpcoar>{entry_id}</jpcoar>", encoding="utf-8"
+    )
 
 
 @pytest.fixture
@@ -152,6 +155,46 @@ def test_resource_list(dirs):
     assert (public / ".well-known" / "resourcesync").is_file()
 
 
+def expected_metadata(public: Path, entry_id: str):
+    data = (public / entry_id / "jpcoar20.xml").read_bytes()
+    return len(data), hashlib.sha256(data).hexdigest()
+
+
+def test_resource_list_hashes(dirs):
+    """リソースリストには、各ファイルの大きさとSHA-256のハッシュ値を出力する"""
+    work, trash, public = dirs
+    resourcesync.generate(public, trash, BASE_URL, data_dir=work)
+    xml = (public / "resourcelist.xml").read_text(encoding="utf-8")
+    length, digest = expected_metadata(public, "1")
+    assert f'<rs:md hash="sha-256:{digest}" length="{length}" />' in xml
+
+    # ハーベスタが読み込めること
+    rl = ResourceList()
+    rl.parse(str_data=xml)
+    assert [(r.length, r.sha256) for r in rl] == [
+        expected_metadata(public, i) for i in "123"
+    ]
+
+
+def test_change_list_hashes(dirs):
+    """変更リストの updated には変更後のファイルの大きさとハッシュ値を出力し、deleted には出力しない"""
+    work, trash, public = dirs
+    # 公開用のファイルをまだ出力していない資料
+    add_entry(work, "4_not_generated", utc(2025, 5, 1))
+    resourcesync.generate(public, trash, BASE_URL, data_dir=work)
+    cl = read_change_list(public)
+    metadata = {
+        r.uri.removeprefix(BASE_URL + "/"): (r.change, r.length, r.sha256) for r in cl
+    }
+    assert metadata == {
+        "9/jpcoar20.xml": ("deleted", None, None),
+        "1/jpcoar20.xml": ("updated", *expected_metadata(public, "1")),
+        "2/jpcoar20.xml": ("updated", *expected_metadata(public, "2")),
+        "3/jpcoar20.xml": ("updated", *expected_metadata(public, "3")),
+        "4/jpcoar20.xml": ("updated", None, None),
+    }
+
+
 def test_output_dirs(dirs, tmp_path, monkeypatch):
     """実行時のフォルダではなく、指定したフォルダを使用する"""
     work, trash, public = dirs
@@ -213,3 +256,18 @@ def test_generate_invalid_date_from(project, value):
     assert result.exit_code == 2
     # GitHub Actionsなどではエラーメッセージに色の制御文字が含まれるため、除いて確認する
     assert "--date-from" in strip_ansi(result.output)
+
+
+def test_generate_hashes_match_published_files(project):
+    """generate コマンドで出力したリソースリスト・変更リストのハッシュ値が、公開用のファイルと一致する"""
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    public = project / "public"
+    rl = ResourceList()
+    rl.parse(str_data=(public / "resourcelist.xml").read_text(encoding="utf-8"))
+    cl = read_change_list(public)
+    for resources in [rl, cl]:
+        assert [(r.uri, r.length, r.sha256) for r in resources] == [
+            (f"{BASE_URL}/{i}/jpcoar20.xml", *expected_metadata(public, i))
+            for i in ["1", "2"]
+        ]
