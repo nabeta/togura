@@ -49,12 +49,41 @@
   </dl>
 {% endmacro %}
 
+{# 値を1つだけ表示する詳細画面の項目 #}
+{% macro text_field(label, schema_id, value) %}
+  {% call field(label, schema_id) %}{{ value }}{% endcall %}
+{% endmacro %}
+
+{# 見出しと値の1行。値は呼び出し側の{% call %}ブロックで指定する #}
+{% macro row(label) %}
+  <dt class="col-sm-2">{{ label }}</dt>
+  <dd class="col-sm-10">{{ caller() }}</dd>
+{% endmacro %}
+
+{# 外部へのリンク。textを省略した場合はURLを表示する #}
+{% macro link(url, text=none) -%}
+  <a href="{{ url }}" rel="nofollow">{{ text if text is not none else url }}</a>
+{%- endmacro %}
+
+{# URLがあればリンク、なければテキストのみを表示する #}
+{% macro link_or_text(text, url) -%}
+  {% if url %}{{ link(url, text) }}{% else %}{{ text }}{% endif %}
+{%- endmacro %}
+
+{# 識別子（URL）の一覧 #}
+{% macro identifier_list(identifiers) %}
+  <ul>
+    {% for identifier in identifiers %}
+      <li>{{ link(identifier) }}</li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+
 {# 項目の値の一覧を、itemsの各要素のkeyを見出し、valueを値として表示する #}
 {% macro pairs(items, key, value) %}
   <dl class="row border rounded">
     {% for item in items %}
-      <dt class="col-sm-2">{{ item[key] }}</dt>
-      <dd class="col-sm-10">{{ item[value] }}</dd>
+      {% call row(item[key]) %}{{ item[value] }}{% endcall %}
     {% endfor %}
   </dl>
 {% endmacro %}
@@ -72,33 +101,26 @@
       <dd class="col-sm-10">
         <dl class="row border rounded">
           {% for name in agent[name_key] %}
-            <dt class="col-sm-2">{{ name.lang }}</dt>
-            <dd class="col-sm-10">{{ name.name }}</dd>
+            {% call row(name.lang) %}{{ name.name }}{% endcall %}
           {% endfor %}
           {% for name_identifier in agent.name_identifier %}
-            <dt class="col-sm-2">{{ name_identifier.identifier_scheme }}</dt>
-            {% if name_identifier.identifier_scheme == "ORCID" %}
-              <dd class="col-sm-10"><a href="{{ name_identifier.identifier }}" rel="nofollow">{{ name_identifier.identifier }}</a></dd>
-            {% else %}
-              <dd class="col-sm-10">{{ name_identifier.identifier }}</dd>
-            {% endif %}
+            {% call row(name_identifier.identifier_scheme) %}
+              {%- if name_identifier.identifier_scheme == "ORCID" %}{{ link(name_identifier.identifier) }}{% else %}{{ name_identifier.identifier }}{% endif -%}
+            {% endcall %}
           {% endfor %}
           {% if agent.affiliation %}
-            <dt class="col-sm-2">{{ affiliation_label }}</dt>
-            <dd class="col-sm-10">
+            {% call row(affiliation_label) %}
               <dl class="row">
                 {% for affiliation in agent.affiliation %}
                   {% for name_identifier in affiliation.name_identifier %}
-                    <dt class="col-sm-2">{{ name_identifier.identifier_scheme }}</dt>
-                    <dd class="col-sm-10">{{ name_identifier.identifier }}</dd>
+                    {% call row(name_identifier.identifier_scheme) %}{{ name_identifier.identifier }}{% endcall %}
                   {% endfor %}
                   {% for affiliation_name in affiliation.affiliation_name %}
-                    <dt class="col-sm-2">{{ affiliation_name.lang }}</dt>
-                    <dd class="col-sm-10">{{ affiliation_name.name }}</dd>
+                    {% call row(affiliation_name.lang) %}{{ affiliation_name.name }}{% endcall %}
                   {% endfor %}
                 {% endfor %}
               </dl>
-            </dd>
+            {% endcall %}
           {% endif %}
         </dl>
       </dd>
