@@ -1198,20 +1198,19 @@ def migrate(
         # ファイルのダウンロード
         if metadata_only is False and files is not None:
             for file in files:
+                file_uri = file.get("uri")
                 if (
-                    file.get("uri") is not None
-                    and urlparse(file["uri"]).hostname == urlparse(base_url).hostname
-                    and urlparse(file["uri"]).scheme == urlparse(base_url).scheme
+                    isinstance(file_uri, str)
+                    and urlparse(file_uri).hostname == urlparse(base_url).hostname
+                    and urlparse(file_uri).scheme == urlparse(base_url).scheme
                 ):
-                    response = requests.get(file["uri"], allow_redirects=False)
+                    response = requests.get(file_uri, allow_redirects=False)
                     if response.status_code == requests.codes.ok:
-                        with open(
-                            f"{dir_name}/{file['uri'].split('/')[-1]}", "wb"
-                        ) as f:
+                        with open(f"{dir_name}/{file_uri.split('/')[-1]}", "wb") as f:
                             f.write(response.content)
-                            logger.debug(f"downloaded {file['uri']}")
+                            logger.debug(f"downloaded {file_uri}")
                     else:
-                        logger.debug(f"skipped {file['uri']}")
+                        logger.debug(f"skipped {file_uri}")
 
         # メタデータの作成
         with open(f"{dir_name}/jpcoar20.yaml", "w", encoding="utf-8") as file:

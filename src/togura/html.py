@@ -3,6 +3,7 @@ import shutil
 from dataclasses import dataclass
 from logging import DEBUG, getLogger
 from pathlib import Path
+from typing import Any, cast
 from urllib.parse import urlparse
 
 from jinja2 import Environment, FileSystemLoader
@@ -41,7 +42,9 @@ def create_environment(templates: Path) -> Environment:
     env = Environment(loader=FileSystemLoader(templates, encoding="utf8"))
     env.filters["filename"] = filename
     # 最終更新日として表示する日時
-    env.globals["now"] = datetime.datetime.now(datetime.UTC)
+    # Jinja2はenv.globalsの型を既定の値から推論するため、任意の値を入れられるようにする
+    env_globals = cast(dict[str, Any], env.globals)
+    env_globals["now"] = datetime.datetime.now(datetime.UTC)
     return env
 
 

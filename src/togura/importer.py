@@ -2,6 +2,7 @@ import math
 import re
 from logging import DEBUG, getLogger
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 import iso639
@@ -312,7 +313,7 @@ def openalex_resource_type(work):
 
 def generate_entry(work):
     """OpenAlexの書誌情報から jpcoar20.yaml の内容を作成する"""
-    entry = {
+    entry: dict[str, Any] = {
         "title": [{"title": work["title"]}] if work.get("title") else [],
         "type": openalex_resource_type(work),
         "identifier": [work["doi"]] if work.get("doi") else [],
@@ -324,7 +325,7 @@ def generate_entry(work):
         author = authorship.get("author") or {}
         if not author.get("display_name"):
             continue
-        creator = {"creator_name": [{"name": author["display_name"]}]}
+        creator: dict[str, Any] = {"creator_name": [{"name": author["display_name"]}]}
         if author.get("orcid"):
             creator["name_identifier"] = [
                 {"identifier_scheme": "ORCID", "identifier": author["orcid"]}
