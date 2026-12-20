@@ -3,6 +3,10 @@
 
 {% block title %}{{ entry.title[0].title }} | {{ site_name }}{% endblock %}
 
+{% block head %}
+  {{ m.highwire_press_tags(entry, base_url, files) }}
+{% endblock %}
+
 {% block content %}
   {{ m.site_header(site_name, "..") }}
 

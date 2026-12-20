@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{{ site_name }}{% endblock %}</title>
+    {% block head %}{% endblock %}
     <style>{% include "style.css" %}</style>
     {% include "head_custom.html" ignore missing %}
   </head>
