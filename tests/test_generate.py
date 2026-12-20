@@ -59,6 +59,28 @@ def test_generate(project):
         assert (project / "public" / name).is_file()
 
 
+def test_generate_copies_files_to_data_dir(project):
+    """資料のファイルは data サブフォルダに出力し、メタデータのファイルは資料のフォルダに出力する"""
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    entry_dir = project / "public" / "1"
+    assert sorted(p.name for p in entry_dir.iterdir()) == [
+        "data",
+        "jalc.xml",
+        "jpcoar20.xml",
+        "ro-crate-metadata.json",
+        "ro-crate-preview.html",
+    ]
+    assert [p.name for p in (entry_dir / "data").iterdir()] == ["fulltext.pdf"]
+    # JPCOARスキーマのXMLと詳細画面のリンクは data サブフォルダのファイルを指す
+    jpcoar_xml = (entry_dir / "jpcoar20.xml").read_text(encoding="utf-8")
+    assert "https://togura.example.jp/1/data/fulltext.pdf" in jpcoar_xml
+    show = (entry_dir / "ro-crate-preview.html").read_text(encoding="utf-8")
+    assert 'href="./data/fulltext.pdf"' in show
+
+
 @pytest.mark.parametrize("dir_name", ["abc_bulletin", "1a_bulletin", "１_bulletin"])
 def test_generate_invalid_entry_id(project, dir_name):
     add_work(project, "1_bulletin")

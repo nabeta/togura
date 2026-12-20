@@ -394,7 +394,9 @@ def test_files_have_sha256(tmp_path, monkeypatch):
             (crate_dir / "ro-crate-metadata.json").read_text(encoding="utf-8")
         )["@graph"]
     }
-    for name in ["data.csv", "paper.pdf", "jpcoar20.xml"]:
+    # 資料のファイルは data サブフォルダ、jpcoar20.xml はRO-Crateのルートに出力する
+    assert not (crate_dir / "data.csv").exists()
+    for name in ["data/data.csv", "data/paper.pdf", "jpcoar20.xml"]:
         # 出力したRO-Crateのファイルと一致する
         assert graph[name]["sha256"] == file_sha256(crate_dir / name), name
         assert graph[name]["contentSize"] == str((crate_dir / name).stat().st_size)

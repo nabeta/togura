@@ -104,7 +104,7 @@ def test_generate_files_and_base_url(site):
     (path / "subdir").mkdir()
     html.generate(data_dir, output_dir, BASE_URL)
     show = (output_dir / "1" / "ro-crate-preview.html").read_text(encoding="utf-8")
-    assert re.findall(r'href="\./([^"]+)"', show) == ["a.csv", "b.pdf"]
+    assert re.findall(r'href="\./data/([^"]+)"', show) == ["a.csv", "b.pdf"]
     assert f"{BASE_URL}/1/ro-crate-preview.html" in show
     assert "config.example.jp" not in show
 
