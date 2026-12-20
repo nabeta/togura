@@ -39,10 +39,13 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
 
 ### 必要なソフトウェアのダウンロードとインストール
 
-1. [Visual Studio Code](https://code.visualstudio.com/)(VSCode)をインストールします。Windowsをお使いの場合、こちらも[Microsoft Store](https://apps.microsoft.com/detail/xp9khm4bk9fz7q?hl=ja-JP&gl=JP)からインストールできます。
-1. VSCodeを起動し、画面上部のメニューから「View」→「Extensions」を選択します。画面左側に拡張機能のウインドウが表示されるので、`Japanese Language Pack`と入力すると、検索結果に"[Japanese Language Pack for Visual Studio Code](https://marketplace.visualstudio.com/items?itemName=MS-CEINTL.vscode-language-pack-ja)"が表示されるので、"Install"ボタンを押します。
-1. 画面右下に「Change Language and Restart」というボタンが表示されるので、ボタンを押してVSCodeを再起動します。
-1. VSCodeの画面上部のメニューから「ターミナル」→「新しいターミナル」を選びます。ターミナルのウインドウが画面下部に開くので、以下のコマンドをターミナルで入力してEnterキーを押し、[uvコマンドをインストール](https://docs.astral.sh/uv/getting-started/installation/)します。
+Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル」など）でコマンドを入力して操作します。メタデータの編集には、メモ帳などUTF-8の扱えるテキストエディタを使用します。  
+テキストエディタに[Visual Studio Code](https://code.visualstudio.com/)(VSCode)を使用すると、メタデータの入力候補の表示やチェックの機能が使えるようになります。VSCodeを使用する場合は、「[VSCodeを使ったメタデータの編集](#vscodeを使ったメタデータの編集)」もごらんください。
+
+1. ターミナルを起動します。
+    - Windowsの場合: スタートメニューで`PowerShell`と入力し、「Windows PowerShell」を起動します。
+    - macOSの場合: 「アプリケーション」→「ユーティリティ」→「ターミナル」を起動します。
+1. 以下のコマンドをターミナルで入力してEnterキーを押し、[uvコマンドをインストール](https://docs.astral.sh/uv/getting-started/installation/)します。
     - Windowsの場合:
         ```powershell
         powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
@@ -51,19 +54,25 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
         ```sh
         curl -LsSf https://astral.sh/uv/install.sh | sh
         ```
-1. **VSCodeをいったん終了します。この操作を実行しないと、これ以降のコマンドが動作しないので、必ず実行してください。**
+1. **ターミナルをいったん終了します。この操作を実行しないと、これ以降のコマンドが動作しないので、必ず実行してください。**
 
 ### Toguraの実行準備
 
 1. エクスプローラーなどで、Toguraの登録作業に利用するための空のフォルダを作成します。フォルダの名前はなんでもかまいませんが、半角英数小文字を使用することをおすすめします。以降、このフォルダを「Toguraのフォルダ」と記述します。
     - OneDriveをお使いの場合、OneDriveの同期の対象になっていない場所（たとえば「ドキュメント」「デスクトップ」以外の場所）にフォルダを作成してください。同期の対象になっている場所にフォルダを作成した場合、Pythonのファイルを同期しようとしてエラーになることがあります。
-1. VSCodeを起動し、メニューから「ファイル」→「フォルダーを開く」を選び、Toguraのフォルダを選んで開きます。
-1. 「このフォルダ内のファイルの作成者を信頼しますか?」と尋ねられたら、「はい、作成者を信頼します」を選びます。
-1. 画面上部のメニューから「表示」→「拡張機能」を選びます。画面左側のウインドウに拡張機能の一覧が表示されるので、以下の2つに対してそれぞれ「インストール」ボタンを押します。  
-画面右下に 「このリポジトリ 用のおすすめ拡張機能 をインストールしますか?」というメッセージが表示された場合、「インストール」を選んでください。ただし、この場合でも別途画面左側のウインドウでそれぞれの拡張機能に対して「インストール」ボタンを押す必要があります。
-    - [Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python)
-    - [YAML](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml)
-1. VSCodeの画面上部のメニューから「ターミナル」→「新しいターミナル」を選び、ターミナルを起動します。ターミナルで以下のコマンドを実行して、Toguraのモジュールをインストールします。もし「uv : 用語 'uv' は、コマンドレット、関数、スクリプト ファイル、または操作可能なプログラムの名前として認識されません。」というエラーが表示された場合、VSCodeを再起動してください。
+1. ターミナルを起動し、作業フォルダをToguraのフォルダに変更します。以下の実行例は、ユーザーのフォルダの中に`togura`という名前でToguraのフォルダを作成した場合のものです。
+    - Windowsの場合:
+        ```powershell
+        cd "$home\togura"
+        ```
+        エクスプローラーでToguraのフォルダを開き、アドレスバーに`powershell`と入力してEnterキーを押すと、Toguraのフォルダを作業フォルダとしてPowerShellを起動することもできます。
+    - macOSやLinuxの場合:
+        ```sh
+        cd ~/togura
+        ```
+
+    **以降のToguraのコマンドは、すべて作業フォルダをToguraのフォルダに変更したターミナルで実行します。** ターミナルを起動し直した場合は、再度作業フォルダを変更してください。
+1. ターミナルで以下のコマンドを実行して、Toguraのモジュールをインストールします。もし「uv : 用語 'uv' は、コマンドレット、関数、スクリプト ファイル、または操作可能なプログラムの名前として認識されません。」というエラーが表示された場合、ターミナルを起動し直してください。
     ```sh
     uv venv; uv pip install togura
     ```
@@ -81,7 +90,6 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
     - CiNii ResearchのAPIキー: [CiNii Research](https://cir.nii.ac.jp/)からメタデータを取得する際に使用するアプリケーションID（`appid`）です。CiNii Researchからのメタデータの取得を行わない場合は、空欄でかまいません。
     - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/member_type.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
     - MiradorのURL: IIIFビューア[Mirador](https://projectmirador.org/)のURLです。IIIFビューアの機能を使用する場合に指定します。機能を使用しない場合は、空欄でかまいません。
-1. VSCodeのメニューで「ファイル」→「名前をつけてワークスペースを保存」を選び、そのまま「保存」を選びます。
 
 リポジトリの名称などを変更したい場合は、再度`togura setup`コマンドを実行してください。再度実行した場合、設定済みの値が初期値として表示されますので、変更しない項目は空欄のままでかまいません。
 - APIキーは画面に表示されませんが、空欄のままにすると設定済みの値がそのまま使われます。
@@ -90,6 +98,34 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
     ```sh
     uv run togura setup --skip-config
     ```
+
+### VSCodeを使ったメタデータの編集
+
+テキストエディタにVSCodeを使用してメタデータファイル`jpcoar20.yaml`を編集すると、以下の機能が利用できます。
+
+- 一部のメタデータ項目名の最初の数文字を入力すると、自動的に入力候補が表示されます。
+- JPCOARスキーマに適合しないメタデータを記述している場合、赤色の波線が表示されます。
+
+また、VSCodeに内蔵されているターミナルでToguraのコマンドを実行することもできます。VSCodeを使用する場合は、「[Toguraの実行準備](#toguraの実行準備)」が終わった後に、以下の手順で準備を行います。
+
+1. [VSCode](https://code.visualstudio.com/)をインストールします。Windowsをお使いの場合、[Microsoft Store](https://apps.microsoft.com/detail/xp9khm4bk9fz7q?hl=ja-JP&gl=JP)からもインストールできます。
+1. VSCodeを起動し、画面上部のメニューから「View」→「Extensions」を選択します。画面左側に拡張機能のウインドウが表示されるので、`Japanese Language Pack`と入力すると、検索結果に"[Japanese Language Pack for Visual Studio Code](https://marketplace.visualstudio.com/items?itemName=MS-CEINTL.vscode-language-pack-ja)"が表示されるので、"Install"ボタンを押します。
+1. 画面右下に「Change Language and Restart」というボタンが表示されるので、ボタンを押してVSCodeを再起動します。
+1. VSCodeのメニューから「ファイル」→「フォルダーを開く」を選び、Toguraのフォルダを選んで開きます。
+1. 「このフォルダ内のファイルの作成者を信頼しますか?」と尋ねられたら、「はい、作成者を信頼します」を選びます。
+1. 画面上部のメニューから「表示」→「拡張機能」を選びます。画面左側のウインドウに拡張機能の一覧が表示されるので、以下の2つに対してそれぞれ「インストール」ボタンを押します。  
+画面右下に 「このリポジトリ 用のおすすめ拡張機能 をインストールしますか?」というメッセージが表示された場合、「インストール」を選んでください。ただし、この場合でも別途画面左側のウインドウでそれぞれの拡張機能に対して「インストール」ボタンを押す必要があります。
+    - [Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python)
+    - [YAML](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml)
+1. VSCodeのメニューで「ファイル」→「名前をつけてワークスペースを保存」を選び、そのまま「保存」を選びます。
+
+VSCodeの画面上部のメニューから「ターミナル」→「新しいターミナル」を選ぶと、Toguraのフォルダを作業フォルダとしてターミナルが画面下部に開きます。このターミナルでは、作業フォルダを変更せずにToguraのコマンドを実行できます。
+
+VSCodeでのメタデータのチェック機能を動作させるには、`jpcoar20.yaml`の1行目に以下の記述が必要です。サンプルのメタデータファイルには記述済みです。もし削除してしまった場合や、メモ帳など別のテキストエディタで新しく作成した場合は、1行目に同じ記述を追加してください。
+
+```yaml
+# yaml-language-server: $schema=../../schema/jpcoar.json
+```
 
 ### 動作テスト
 
@@ -108,7 +144,7 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
 1. `public`フォルダと`work`フォルダを開き、それぞれ中身が空であることを確認します。
     - お使いのパソコンで隠しファイルを表示する設定になっている場合、`public`フォルダの中に`.well-known`フォルダが表示されます。このフォルダはResourceSyncのXMLファイルの出力で使用するため、削除せずそのままにしておいてください。
 1. `samples`フォルダの中にある`00_sample`などのフォルダをすべて選択して、`work`フォルダにコピーします。
-1. VSCodeに戻ってターミナルを開き、以下のコマンドを実行します。
+1. ターミナルで以下のコマンドを実行します。
     ```sh
     uv run togura generate
     ```
@@ -127,15 +163,9 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
     ここでは`work`フォルダの中に`1001_my_article`フォルダを作ったこととして、以降そのフォルダを`work/1001_my_article`フォルダと記述します。
 1. `samples`フォルダの中にあるサンプルのメタデータファイルから、登録する資料の種類に適したものを選んで、`work/1001_my_article`フォルダにコピーします。ファイル名は`jpcoar20.yaml`のままとしてください。
 1. `work/1001_my_article`フォルダに、登録したい論文ファイルや研究データファイルをコピーします。ファイル名はなんでもかまいませんが、データを公開するときのURLに使用されるため、英数小文字を使用することをおすすめします。ただし、`work/1001_my_article`フォルダの中にフォルダを作成すると、これ以降の処理が正常に動作しなくなりますので注意してください。
-1. VSCodeのファイル一覧から`work/1001_my_article`フォルダを開き、メタデータファイル`jpcoar20.yaml`の編集と保存を行ってください。編集の際には、以下の2点に注意してください。
-    - `jpcoar20.yaml`の文字コードはUTF-8としてください。VSCodeで編集する際には、特になにも設定する必要はありません。
-    - `jpcoar20.yaml`の編集はVSCode以外のテキストエディタでも行うことができますが（[後述](#vscode以外での動作)）、VSCodeで編集する場合、以下の機能が利用できます。
-        - 一部のメタデータ項目名の最初の数文字を入力すると、自動的に入力候補が表示されます。
-        - JPCOARスキーマに適合しないメタデータを記述している場合、赤色の波線が表示されます。
-        - VSCodeでのメタデータのチェック機能を動作させるには、`jpcoar20.yaml`の1行目に以下の記述が必要です。もし削除してしまった場合、1行目に同じ記述を追加し直してください。
-            ```yaml
-            # yaml-language-server: $schema=../../schema/jpcoar.json
-            ```
+1. メモ帳やVSCodeなどのテキストエディタで`work/1001_my_article`フォルダのメタデータファイル`jpcoar20.yaml`を開き、編集と保存を行ってください。
+    - `jpcoar20.yaml`の文字コードはUTF-8としてください。メモ帳など文字コードを選べるテキストエディタで保存する場合は、文字コードがUTF-8になっていることを確認してください。
+    - VSCodeで編集すると、メタデータの入力候補の表示やチェックの機能が利用できます（「[VSCodeを使ったメタデータの編集](#vscodeを使ったメタデータの編集)」を参照）。
 
 ### 識別子一覧ファイルによるメタデータの一括作成
 
@@ -192,7 +222,7 @@ uv run togura work-file import works.xlsx
 
 ### リポジトリ公開用ファイルの出力
 
-VSCodeのターミナルで以下のコマンドを実行し、YAMLで作成したメタデータファイルをHTMLファイルとJPCOARスキーマのXMLファイルに変換します。
+ターミナルで以下のコマンドを実行し、YAMLで作成したメタデータファイルをHTMLファイルとJPCOARスキーマのXMLファイルに変換します。
 
 ```sh
 uv run togura generate
@@ -369,13 +399,13 @@ ToguraによるJaLC XMLファイルのチェックが完了しました。
 
 #### 「uv : 用語 'uv' は、コマンドレット、関数、スクリプト ファイル、または操作可能なプログラムの名前として認識されません。」というエラーになる
 
-VSCodeでuvコマンドのインストールを実行したのにエラーになる場合、uvコマンドがVSCodeの環境で認識されていない可能性があります。VSCodeを再起動してください。
+uvコマンドのインストール後にターミナルを起動し直していないため、uvコマンドが認識されていない可能性があります。ターミナルを終了して起動し直してください。VSCodeのターミナルを使用している場合は、VSCodeを再起動してください。
 
 #### togura generateコマンドの実行時に、「以下のメタデータの（項目名）にエラーがあります」というエラーになる
 
 メタデータのYAMLファイルに記述の誤りがある可能性があります。エラーメッセージに、エラーの発生しているメタデータの項目名とファイル名が表示されていますので、該当するメタデータのファイルを開き、エラーになっている箇所（VSCodeを使用している場合、赤の波線が表示されています）を確認してください。メタデータを修正したら、再度`uv run togura generate`コマンドを実行してください。
 
-VSCodeでエラーが表示されている箇所がないのに`uv run togura generate`コマンドでエラーになる場合、Toguraの不具合が考えられますので、後述の「[使い方の質問](#使い方の質問)」に記載されている連絡先までお問い合わせください。
+メタデータに誤りが見つからないのに`uv run togura generate`コマンドでエラーになる場合、Toguraの不具合が考えられますので、後述の「[使い方の質問](#使い方の質問)」に記載されている連絡先までお問い合わせください。
 
 #### togura generateコマンドの実行時に、"IsADirectoryError:"というエラーになる
 
@@ -396,33 +426,9 @@ Toguraの不具合の可能性が高いので、「[使い方の質問](#使い�
 
 新しいパソコンでバックアップからのリストア（復元）を行うには、新しいパソコンにToguraを再インストールした後、外付けディスクなどに保存したToguraのフォルダを新しいパソコンにコピーしてください。
 
-### VSCode以外での動作
-
-メタデータの編集は、VSCodeのほかにも、メモ帳などUTF-8の扱えるテキストエディタで行うことができます。ただし、メタデータの項目のチェック機能が使えなくなりますのでご注意ください。また、メタデータの保存の際には、文字コードがUTF-8になっていることを確認してください。  
-メモ帳などVSCode以外のテキストエディタで作成したメタデータでも、VSCodeでToguraを実行することで、メタデータの項目のチェック機能が使えるようになります。チェック機能を有効にするには、上述の「メタデータの書き方」に沿った場所にメタデータのファイル`jpcoar20.yaml`を保存し、かつ`jpcoar20.yaml`の1行目に以下の行を追加する必要があります。
-
-```yaml
-# yaml-language-server: $schema=../../schema/jpcoar.json
-```
-
-コマンドの実行に使用するターミナルには、VSCode内蔵以外のものを使用することも可能です。Windowsの場合、PowerShellや[Windows Terminal](https://apps.microsoft.com/detail/9n0dx20hk701?hl=ja-JP&gl=JP)が利用可能です。ターミナルのウインドウの位置を自由に設定したい場合は、こちらのほうがおすすめです。  
-VSCode内蔵以外のターミナルを使用する場合は、Toguraのコマンドの実行前に、ターミナルの作業フォルダをToguraのフォルダに変更する必要があります。以下の実行例は、Toguraのフォルダが`ドキュメント`→`togura`にある場合のものです。
-
-```powershell
-# Windowsの場合
-cd $home
-cd "Documents\togura"
-```
-
-```sh
-# macOS・Linuxの場合
-cd ~
-cd Documents/togura
-```
-
 ### Toguraの更新
 
-VSCodeなどでターミナルを起動し、以下のコマンドを実行します。
+ターミナルを起動して作業フォルダをToguraのフォルダに変更し、以下のコマンドを実行します。
 
 ```sh
 uv pip install togura --upgrade
