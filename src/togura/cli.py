@@ -16,7 +16,7 @@ import xmlschema
 from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
-from togura import html, iiif, importer, jalc, jpcoar, resourcesync, ro_crate
+from togura import html, iiif, importer, jalc, jpcoar, resourcesync, ro_crate, verify
 from togura.config import Config, write_config
 
 __version__ = metadata.version("togura")
@@ -306,6 +306,28 @@ def generate_entry_files(path: Path, entry: dict, output_dir: Path, base_url: st
         raise typer.Exit(code=1) from e
 
 
+def warn_leftover_output(output_dir: Path, entries: list[tuple[Path, dict]]) -> None:
+    """work フォルダから削除したあとも公開用のフォルダに残っているファイル・資料のフォルダがあれば、警告を表示する
+
+    公開用のフォルダのファイルは削除しない
+    """
+    entry_ids = {entry["id"] for _, entry in entries}
+    for entry_id in sorted(entry_ids):
+        for name in verify.leftover_data_files(output_dir, entry_id):
+            typer.echo(
+                f"警告: 公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
+                "公開を取りやめる場合は、このファイルを削除し、Webサーバからも削除してください。",
+                err=True,
+            )
+    for entry_id in verify.leftover_entry_dirs(output_dir, entry_ids):
+        typer.echo(
+            f"警告: 公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
+            "資料を取り下げた場合は、このフォルダを削除し、Webサーバからも削除してください。"
+            "削除するまで、ResourceSyncのリソースリストにも含まれます。",
+            err=True,
+        )
+
+
 @app.command()
 def generate(
     date_from: Annotated[
@@ -342,8 +364,20 @@ def generate(
     warn_leading_zero_dirs(paths)
     entries = load_entries(paths)
 
+    copy_errors = []
     for path, entry in entries:
         generate_entry_files(path, entry, output_dir, base_url)
+        # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
+        copy_errors += verify.check_entry_output(output_dir, entry["id"])
+    if copy_errors:
+        for message in copy_errors:
+            typer.echo(f"エラー: {message}", err=True)
+        exit_with_error(
+            "公開用のフォルダへのファイルのコピーに失敗しました。"
+            "ディスクの空き容量などを確認して、再度 generate コマンドを実行してください。"
+            "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
+        )
+    warn_leftover_output(output_dir, entries)
 
     html.generate(data_dir, output_dir, base_url)
     # 開始日は実行しているパソコンのタイムゾーンの0時とする
