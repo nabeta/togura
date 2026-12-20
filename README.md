@@ -8,7 +8,8 @@ Togura（とぐら、[鳥座](https://ja.wiktionary.org/wiki/%E9%B3%A5%E5%BA%A7)
 
 ## 特長
 
-Toguraは[JPCOARスキーマ](https://schema.irdb.nii.ac.jp/ja/schema) 2.0のメタデータの記述、ならびに[ResourceSync](https://www.openarchives.org/rs/toc)によるメタデータのハーベストに対応しており、[IRDB](https://irdb.nii.ac.jp/)を通して、[CiNii Research](https://cir.nii.ac.jp/)でのメタデータの検索や[JaLC](https://japanlinkcenter.org/top/)によるDOIの付与が行えるようになっています。また、IRDBを通さずにJaLC DOIを付与するためのXMLファイルの出力も行えます。
+Toguraは[JPCOARスキーマ](https://schema.irdb.nii.ac.jp/ja/schema) 2.0のメタデータの記述、ならびに[ResourceSync](https://www.openarchives.org/rs/toc)によるメタデータのハーベストに対応しており、[IRDB](https://irdb.nii.ac.jp/)を通して、[CiNii Research](https://cir.nii.ac.jp/)でのメタデータの検索や[JaLC](https://japanlinkcenter.org/top/)によるDOIの付与が行えるようになっています。また、IRDBを通さずにJaLC DOIを付与するためのXMLファイルの出力も行えます。  
+IIIFマニフェストの出力やIIIFビューアでの画像表示にも対応しています。
 
 Toguraで構築する機関リポジトリでの論文や研究データの公開は、ローカル環境（手元のパソコン）でメタデータファイルやHTMLファイルを作成し、それらのファイルを論文や研究データのファイルといっしょにWebサーバにアップロードすることで行います。このため、以下のような特長を持っています。
 
@@ -37,7 +38,7 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
 
 ## 使い方
 
-### 必要なソフトウェアのダウンロードとインストール
+### 必要なソフトウェアのインストール
 
 Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル」など）でコマンドを入力して操作します。メタデータの編集には、メモ帳などUTF-8の扱えるテキストエディタを使用します。  
 テキストエディタに[Visual Studio Code](https://code.visualstudio.com/)(VSCode)を使用すると、メタデータの入力候補の表示やチェックの機能が使えるようになります。VSCodeを使用する場合は、「[VSCodeを使ったメタデータの編集](#vscodeを使ったメタデータの編集)」もごらんください。
@@ -89,6 +90,7 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
     - CiNii ResearchのAPIキー: [CiNii Research](https://cir.nii.ac.jp/)からメタデータを取得する際に使用するアプリケーションID（`appid`）です。CiNii Researchからのメタデータの取得を行わない場合は、空欄でかまいません。
     - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/member_type.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
     - MiradorのURL: IIIFビューア[Mirador](https://projectmirador.org/)のURLです。IIIFビューアの機能を使用する場合に指定します。機能を使用しない場合は、空欄でかまいません。
+        - 入力例: `https://unpkg.com/mirador@4.3.0/dist/mirador.min.js`
 
 リポジトリの名称などを変更したい場合は、再度`togura setup`コマンドを実行してください。再度実行した場合、設定済みの値が初期値として表示されますので、変更しない項目は空欄のままでかまいません。
 - APIキーは画面に表示されませんが、空欄のままにすると設定済みの値がそのまま使われます。
@@ -398,11 +400,11 @@ ToguraによるJaLC XMLファイルのチェックが完了しました。
 
 #### 「uv : 用語 'uv' は、コマンドレット、関数、スクリプト ファイル、または操作可能なプログラムの名前として認識されません。」というエラーになる
 
-uvがインストールされていないか、uvコマンドが認識されていない可能性があります。uvをインストールした後、ターミナルを終了して起動し直してください。VSCodeのターミナルを使用している場合は、VSCodeを再起動してください。
+uvがインストールされていないか、uvコマンドが認識されていない可能性があります。「[必要なソフトウェアのインストール](#必要なソフトウェアのインストール)」を参照してuvをインストールした後、ターミナルを終了して起動し直してください。VSCodeのターミナルを使用している場合は、VSCodeを再起動してください。
 
 #### 「error: Failed to span: togura」というエラーになる
 
-Toguraのフォルダでない場所でToguraを実行しようとしています。「Toguraの実行準備」を参照して、ターミナルの作業場所をToguraのフォルダに変更してください。
+Toguraのフォルダでない場所でToguraを実行しようとしています。「[Toguraの実行準備](#Toguraの実行準備)」を参照して、ターミナルの作業場所をToguraのフォルダに変更してください。
 
 #### togura generateコマンドの実行時に、「以下のメタデータの（項目名）にエラーがあります」というエラーになる
 
