@@ -1,5 +1,7 @@
 import os
 import re
+import tempfile
+from dataclasses import dataclass
 from logging import DEBUG, getLogger
 from urllib.parse import urlparse
 
@@ -10,10 +12,129 @@ from ruamel.yaml import YAML
 logger = getLogger(__name__)
 logger.setLevel(DEBUG)
 
+# ファイルのダウンロードのタイムアウト（秒）。接続まで、およびデータの受信の間隔の上限
+DOWNLOAD_TIMEOUT = (10, 60)
+# ファイルをダウンロードする際に、一度に読み込む大きさ（バイト）
+DOWNLOAD_CHUNK_SIZE = 1024 * 1024
+# 資料のフォルダに保存しないファイル名（メタデータのファイルを上書きしないため）
+RESERVED_FILENAMES = {"jpcoar20.yaml"}
+
+
+@dataclass
+class DownloadProblem:
+    """ダウンロードできなかったファイル
+
+    error が True の場合は、通信の失敗やファイルの大きさの不一致など、
+    ファイルが正しく保存できなかったもの。False の場合は、HTTPのステータスコードが200以外で
+    スキップしたもの（アクセスが制限されたファイルなど）
+    """
+
+    url: str
+    dir_name: str
+    reason: str
+    error: bool
+
+
+class DownloadError(Exception):
+    """ファイルが正しくダウンロードできなかった"""
+
+
+class DownloadSkipped(Exception):
+    """HTTPのステータスコードが200以外のため、ファイルをダウンロードしなかった"""
+
+
+def download_filename(url: str) -> str:
+    """URLのパスの最後の部分を、保存するファイル名とする
+
+    空の名前、"." で始まる名前（隠しファイル・".."）、メタデータのファイル名は使用できない
+    """
+    filename = urlparse(url).path.split("/")[-1]
+    if not filename or filename.startswith(".") or filename in RESERVED_FILENAMES:
+        raise DownloadError(f"URLから保存するファイル名 {filename!r} を決められません")
+    return filename
+
+
+def download_file(url: str, dir_name: str) -> str:
+    """ファイルをダウンロードし、資料のフォルダに保存したファイルのパスを返す
+
+    途中で失敗したファイルが残らないよう、同じフォルダの隠しファイル（.<ファイル名>.<ランダムな文字列>.part）に
+    保存し、受信したデータの大きさが Content-Length と一致した場合のみ、本来のファイル名に変更する。
+    失敗した場合、同じ名前の保存済みのファイルは変更しない
+    """
+    path = os.path.join(dir_name, download_filename(url))
+    try:
+        response = requests.get(
+            url, allow_redirects=False, stream=True, timeout=DOWNLOAD_TIMEOUT
+        )
+    except requests.RequestException as e:
+        raise DownloadError(f"接続に失敗しました（{e}）") from e
+
+    with response:
+        if response.status_code != requests.codes.ok:
+            raise DownloadSkipped(
+                f"HTTPのステータスコードが {response.status_code} です"
+            )
+
+        fd, part_path = tempfile.mkstemp(
+            dir=dir_name, prefix=f".{os.path.basename(path)}.", suffix=".part"
+        )
+        try:
+            with open(fd, "wb") as file:
+                received = 0
+                for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
+                    file.write(chunk)
+                    received += len(chunk)
+                file.flush()
+                os.fsync(file.fileno())
+            check_content_length(response, received)
+            # mkstemp は所有者のみ読み書きできるファイルを作成するため、
+            # 通常の open() で作成した場合と同じアクセス権に戻す
+            os.chmod(part_path, 0o666 & ~current_umask())
+            os.replace(part_path, path)
+        except requests.RequestException as e:
+            os.remove(part_path)
+            raise DownloadError(f"受信中に失敗しました（{e}）") from e
+        except BaseException:
+            os.remove(part_path)
+            raise
+    return path
+
+
+def current_umask() -> int:
+    """現在のプロセスのumask（取得するには一度設定する必要があるため、同じ値を設定し直す）"""
+    umask = os.umask(0)
+    os.umask(umask)
+    return umask
+
+
+def check_content_length(response, received: int) -> None:
+    """受信したデータの大きさが、レスポンスの Content-Length と一致することを確認する
+
+    Content-Encoding（gzip など）で圧縮されている場合、Content-Length は圧縮後の大きさで、
+    受信したデータ（展開後）の大きさと比べられないため、確認しない
+    """
+    content_length = response.headers.get("Content-Length")
+    encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
+    if content_length is None or encoding != "identity":
+        return
+    try:
+        expected = int(content_length)
+    except ValueError:
+        return
+    if received != expected:
+        raise DownloadError(
+            f"受信したデータの大きさ（{received}バイト）が、Content-Length（{expected}バイト）と一致しません"
+        )
+
 
 def migrate(
     base_url, metadata_prefix, date_from, date_until, export_dir, metadata_only
-):
+) -> list[DownloadProblem]:
+    """移行元のOAI-PMHから資料のメタデータとファイルを取得し、export_dir に保存する
+
+    ダウンロードできなかったファイルの一覧を返す
+    """
+    problems: list[DownloadProblem] = []
     scythe = Scythe(base_url)
     records = scythe.list_records(
         metadata_prefix=metadata_prefix,
@@ -1204,13 +1325,19 @@ def migrate(
                     and urlparse(file_uri).hostname == urlparse(base_url).hostname
                     and urlparse(file_uri).scheme == urlparse(base_url).scheme
                 ):
-                    response = requests.get(file_uri, allow_redirects=False)
-                    if response.status_code == requests.codes.ok:
-                        with open(f"{dir_name}/{file_uri.split('/')[-1]}", "wb") as f:
-                            f.write(response.content)
-                            logger.debug(f"downloaded {file_uri}")
-                    else:
-                        logger.debug(f"skipped {file_uri}")
+                    try:
+                        download_file(file_uri, dir_name)
+                        logger.debug(f"downloaded {file_uri}")
+                    except DownloadSkipped as e:
+                        logger.debug(f"skipped {file_uri}: {e}")
+                        problems.append(
+                            DownloadProblem(file_uri, dir_name, str(e), error=False)
+                        )
+                    except DownloadError as e:
+                        logger.warning(f"failed {file_uri}: {e}")
+                        problems.append(
+                            DownloadProblem(file_uri, dir_name, str(e), error=True)
+                        )
 
         # メタデータの作成
         with open(f"{dir_name}/jpcoar20.yaml", "w", encoding="utf-8") as file:
@@ -1223,6 +1350,8 @@ def migrate(
                 "# yaml-language-server: $schema=../../schema/jpcoar.json\n\n" + content
             )
         logger.debug(f"created {dir_name}/jpcoar20.yaml")
+
+    return problems
 
 
 def to_float(value):

@@ -1,0 +1,298 @@
+"""migrate でのファイルのダウンロード（src/togura/migrate.py の download_file など）のテスト"""
+
+import os
+import stat
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+from lxml import etree
+from typer.testing import CliRunner
+
+from togura import migrate
+from togura.cli import app
+
+FILE_URL = "https://repo.example.jp/files/1/fulltext.pdf"
+DATA = b"%PDF-1.7 " + bytes(range(256)) * 10
+
+
+class FakeResponse:
+    """requests.get(stream=True) のレスポンスの代わり
+
+    error を指定すると、chunks をすべて返したあとに例外を発生させる
+    """
+
+    def __init__(self, chunks, status_code=200, headers=None, error=None):
+        self.chunks = chunks
+        self.status_code = status_code
+        self.headers = requests.structures.CaseInsensitiveDict(headers or {})
+        self.error = error
+        self.closed = False
+
+    def iter_content(self, chunk_size=1):
+        yield from self.chunks
+        if self.error is not None:
+            raise self.error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.closed = True
+
+
+def chunks_of(data, size=100):
+    return [data[i : i + size] for i in range(0, len(data), size)]
+
+
+def leftover_files(dir_name):
+    return sorted(os.listdir(dir_name))
+
+
+@pytest.fixture
+def get():
+    with patch.object(migrate.requests, "get") as get:
+        yield get
+
+
+def test_download_file(tmp_path, get):
+    response = FakeResponse(chunks_of(DATA), headers={"Content-Length": len(DATA)})
+    get.return_value = response
+    path = migrate.download_file(FILE_URL, str(tmp_path))
+
+    assert path == str(tmp_path / "fulltext.pdf")
+    assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
+    # 一時ファイルは残らない
+    assert leftover_files(tmp_path) == ["fulltext.pdf"]
+    assert response.closed
+    # 大きなファイルをメモリに読み込まないよう、ストリームで受信し、タイムアウトを設定する
+    get.assert_called_once_with(
+        FILE_URL,
+        allow_redirects=False,
+        stream=True,
+        timeout=migrate.DOWNLOAD_TIMEOUT,
+    )
+
+
+def test_download_file_without_content_length(tmp_path, get):
+    get.return_value = FakeResponse(chunks_of(DATA))
+    migrate.download_file(FILE_URL, str(tmp_path))
+    assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIXのアクセス権のみ確認する")
+def test_download_file_permissions(tmp_path, get):
+    """一時ファイル（所有者のみ読み書き可能）ではなく、通常のファイルと同じアクセス権で保存する"""
+    get.return_value = FakeResponse([DATA])
+    old_umask = os.umask(0o022)
+    try:
+        migrate.download_file(FILE_URL, str(tmp_path))
+    finally:
+        os.umask(old_umask)
+    assert stat.S_IMODE((tmp_path / "fulltext.pdf").stat().st_mode) == 0o644
+
+
+def test_download_file_uses_url_path_as_filename(tmp_path, get):
+    """クエリ文字列はファイル名に含めない"""
+    get.return_value = FakeResponse([DATA])
+    path = migrate.download_file(f"{FILE_URL}?download=1", str(tmp_path))
+    assert path == str(tmp_path / "fulltext.pdf")
+
+
+def test_download_file_too_short(tmp_path, get):
+    """受信したデータが Content-Length より短い（途中で切れた）場合は保存しない"""
+    get.return_value = FakeResponse(
+        chunks_of(DATA[:500]), headers={"Content-Length": str(len(DATA))}
+    )
+    with pytest.raises(migrate.DownloadError, match=f"Content-Length（{len(DATA)}"):
+        migrate.download_file(FILE_URL, str(tmp_path))
+    assert leftover_files(tmp_path) == []
+
+
+def test_download_file_error_while_receiving(tmp_path, get):
+    get.return_value = FakeResponse(
+        chunks_of(DATA[:500]), error=requests.exceptions.ChunkedEncodingError("切断")
+    )
+    with pytest.raises(migrate.DownloadError, match="受信中に失敗しました"):
+        migrate.download_file(FILE_URL, str(tmp_path))
+    assert leftover_files(tmp_path) == []
+
+
+def test_download_file_unexpected_error_removes_part_file(tmp_path, get):
+    get.return_value = FakeResponse([DATA[:500]], error=KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        migrate.download_file(FILE_URL, str(tmp_path))
+    assert leftover_files(tmp_path) == []
+
+
+def test_download_file_failure_keeps_existing_file(tmp_path, get):
+    """再度移行した際にダウンロードに失敗しても、保存済みのファイルは変更しない"""
+    (tmp_path / "fulltext.pdf").write_bytes(DATA)
+    get.return_value = FakeResponse([b"%PDF"], headers={"Content-Length": "1000"})
+    with pytest.raises(migrate.DownloadError):
+        migrate.download_file(FILE_URL, str(tmp_path))
+    assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
+    assert leftover_files(tmp_path) == ["fulltext.pdf"]
+
+
+def test_download_file_connection_error(tmp_path, get):
+    get.side_effect = requests.exceptions.ConnectTimeout("タイムアウト")
+    with pytest.raises(migrate.DownloadError, match="接続に失敗しました"):
+        migrate.download_file(FILE_URL, str(tmp_path))
+    assert leftover_files(tmp_path) == []
+
+
+def test_download_file_compressed_response(tmp_path, get):
+    """圧縮されたレスポンスは、Content-Length が展開後の大きさと異なるため、大きさを確認しない"""
+    get.return_value = FakeResponse(
+        [DATA], headers={"Content-Length": "100", "Content-Encoding": "gzip"}
+    )
+    migrate.download_file(FILE_URL, str(tmp_path))
+    assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
+
+
+@pytest.mark.parametrize("status_code", [302, 403, 404])
+def test_download_file_skips_non_ok_status(tmp_path, get, status_code):
+    get.return_value = FakeResponse([b"<html>"], status_code=status_code)
+    with pytest.raises(migrate.DownloadSkipped, match=str(status_code)):
+        migrate.download_file(FILE_URL, str(tmp_path))
+    assert leftover_files(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://repo.example.jp/files/1/",
+        "https://repo.example.jp/files/1/..",
+        "https://repo.example.jp/files/1/.htaccess",
+        "https://repo.example.jp/files/1/jpcoar20.yaml",
+    ],
+)
+def test_download_file_rejects_unsafe_filename(tmp_path, get, url):
+    with pytest.raises(migrate.DownloadError, match="ファイル名"):
+        migrate.download_file(url, str(tmp_path))
+    get.assert_not_called()
+
+
+# migrate 関数・migrate コマンド
+
+
+def oai_record_with_files(urls):
+    """本文ファイルのURLを含む、JPCOARスキーマ2.0のOAI-PMHのレコード"""
+    oai = "http://www.openarchives.org/OAI/2.0/"
+    jpcoar = "https://github.com/JPCOAR/schema/blob/master/2.0/"
+    dc = "http://purl.org/dc/elements/1.1/"
+    record_el = etree.Element(f"{{{oai}}}record", nsmap={None: oai})
+    header = etree.SubElement(record_el, f"{{{oai}}}header")
+    etree.SubElement(header, f"{{{oai}}}identifier").text = "oai:repo.example.jp:1"
+    metadata = etree.SubElement(record_el, f"{{{oai}}}metadata")
+    root = etree.SubElement(
+        metadata, f"{{{jpcoar}}}jpcoar", nsmap={"jpcoar": jpcoar, "dc": dc}
+    )
+    etree.SubElement(root, f"{{{dc}}}title").text = "テスト"
+    for url in urls:
+        file = etree.SubElement(root, f"{{{jpcoar}}}file")
+        etree.SubElement(file, f"{{{jpcoar}}}URI").text = url
+    record = MagicMock()
+    record.xml = record_el
+    return record
+
+
+def run_migrate(tmp_path, monkeypatch, urls):
+    monkeypatch.chdir(tmp_path)
+    with patch.object(migrate, "Scythe") as scythe_cls:
+        scythe_cls.return_value.list_records.return_value = iter(
+            [oai_record_with_files(urls)]
+        )
+        return migrate.migrate(
+            "https://repo.example.jp/oai",
+            "jpcoar_2.0",
+            "2000-01-01",
+            "2100-01-01",
+            "export",
+            False,
+        )
+
+
+def test_migrate_continues_after_failed_download(tmp_path, monkeypatch, get):
+    urls = [
+        "https://repo.example.jp/files/1/broken.pdf",
+        "https://repo.example.jp/files/1/restricted.pdf",
+        "https://repo.example.jp/files/1/ok.pdf",
+    ]
+    responses = {
+        urls[0]: FakeResponse([b"%PDF"], headers={"Content-Length": "1000"}),
+        urls[1]: FakeResponse([], status_code=403),
+        urls[2]: FakeResponse([DATA], headers={"Content-Length": str(len(DATA))}),
+    }
+    get.side_effect = lambda url, **kwargs: responses[url]
+
+    problems = run_migrate(tmp_path, monkeypatch, urls)
+
+    [entry_dir] = list((tmp_path / "export").iterdir())
+    # 失敗したファイルは保存せず、ほかのファイルとメタデータは保存する
+    assert leftover_files(entry_dir) == ["jpcoar20.yaml", "ok.pdf"]
+    assert [(p.url, p.error) for p in problems] == [
+        (urls[0], True),
+        (urls[1], False),
+    ]
+
+
+def test_migrate_command_reports_problems(monkeypatch):
+    problems = [
+        migrate.DownloadProblem(
+            "https://repo.example.jp/files/1/broken.pdf",
+            "./export/1_テスト",
+            "受信中に失敗しました",
+            error=True,
+        ),
+        migrate.DownloadProblem(
+            "https://repo.example.jp/files/1/restricted.pdf",
+            "./export/1_テスト",
+            "HTTPのステータスコードが 403 です",
+            error=False,
+        ),
+    ]
+    monkeypatch.setattr(migrate, "migrate", lambda *args: problems)
+    result = CliRunner().invoke(
+        app,
+        [
+            "migrate",
+            "--base-url",
+            "https://repo.example.jp/oai",
+            "--export-dir",
+            "export",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "1件のファイルは、アクセスが制限されているなどの理由" in result.output
+    assert "restricted.pdf（HTTPのステータスコードが 403 です）" in result.output
+    assert "1件のファイルを正しくダウンロードできませんでした" in result.output
+    assert "broken.pdf（受信中に失敗しました）" in result.output
+    assert "移行処理が完了しました" not in result.output
+
+
+def test_migrate_command_only_skipped_files(monkeypatch):
+    """ステータスコードが200以外でスキップしたファイルのみの場合は、警告を表示して正常に終了する"""
+    problems = [
+        migrate.DownloadProblem(
+            "https://repo.example.jp/files/1/restricted.pdf",
+            "./export/1_テスト",
+            "HTTPのステータスコードが 403 です",
+            error=False,
+        )
+    ]
+    monkeypatch.setattr(migrate, "migrate", lambda *args: problems)
+    result = CliRunner().invoke(
+        app,
+        [
+            "migrate",
+            "--base-url",
+            "https://repo.example.jp/oai",
+            "--export-dir",
+            "export",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "restricted.pdf" in result.output
+    assert "移行処理が完了しました" in result.output
