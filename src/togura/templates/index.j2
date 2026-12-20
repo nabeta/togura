@@ -19,7 +19,5 @@
 
   {{ m.entry_list(entries) }}
 
-  {% call m.last_updated(now) %}
-    <a href="resourcelist.xml">ResourceSync XML</a>
-  {% endcall %}
+  {{ m.list_footer(now) }}
 {% endblock %}

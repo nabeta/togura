@@ -113,3 +113,10 @@
     {{ caller() }}
   </div>
 {% endmacro %}
+
+{# 一覧ページの最終更新日とResourceSyncへのリンク #}
+{% macro list_footer(now) %}
+  {% call last_updated(now) %}
+    <a href="resourcelist.xml">ResourceSync XML</a>
+  {% endcall %}
+{% endmacro %}

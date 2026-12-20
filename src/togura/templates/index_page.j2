@@ -1,12 +1,16 @@
 {% extends "base.j2" %}
 {% import "macros.j2" as m %}
 
+{# このページに表示する登録の範囲（何件目から何件目まで） #}
+{% set first = (page - 1) * per_page + 1 %}
+{% set last = first + entries|length - 1 %}
+
 {% block content %}
   {{ m.site_header(site_name) }}
 
   <h2>収録資料の一覧</h2>
 
-  <p>{{ (page - 1) * per_page + 1 }}件目から{{ (page - 1) * per_page + entries|length }}件目までの登録を表示しています。</p>
+  <p>{{ first }}件目から{{ last }}件目までの登録を表示しています。</p>
 
   {{ m.entry_list(entries) }}
 
@@ -22,7 +26,5 @@
     {% endif %}
   </div>
 
-  {% call m.last_updated(now) %}
-    <a href="resourcelist.xml">ResourceSync XML</a>
-  {% endcall %}
+  {{ m.list_footer(now) }}
 {% endblock %}
