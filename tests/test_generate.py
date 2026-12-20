@@ -1,4 +1,5 @@
 import hashlib
+import os
 import shutil
 from pathlib import Path
 
@@ -295,7 +296,23 @@ def sha256(data: bytes) -> str:
 
 
 def checksums_of(project, entry_id):
-    return fixity.read_checksums(project / "checksums" / f"{entry_id}.sha256")
+    """記録したファイル名とチェックサムの辞書"""
+    records = fixity.read_checksums(project / "checksums" / f"{entry_id}.sha256")
+    return {name: record.sha256 for name, record in records.items()}
+
+
+def replace_file(path, data: bytes):
+    """ファイルを置き換える。更新日時が確実に変わるよう、1秒進める"""
+    mtime_ns = path.stat().st_mtime_ns if path.exists() else 0
+    path.write_bytes(data)
+    os.utime(path, ns=(mtime_ns + 10**9, mtime_ns + 10**9))
+
+
+def corrupt_file(path, data: bytes):
+    """更新日時を変えずに、ファイルの内容を変える（ディスクの破損などを再現する）"""
+    mtime_ns = path.stat().st_mtime_ns
+    path.write_bytes(data)
+    os.utime(path, ns=(mtime_ns, mtime_ns))
 
 
 def test_generate_records_checksums(project):
@@ -304,14 +321,19 @@ def test_generate_records_checksums(project):
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
     assert "1件のファイルのチェックサムを新しく記録しました" in result.output
-    # メタデータのファイル jpcoar20.yaml は記録しない
-    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF")}
+    # メタデータのファイル jpcoar20.yaml は記録しない。更新日時も記録する
+    records = fixity.read_checksums(project / "checksums" / "1.sha256")
+    assert records == {
+        "fulltext.pdf": fixity.FileRecord(
+            sha256(b"%PDF"), (work / "fulltext.pdf").stat().st_mtime_ns
+        )
+    }
 
     # 変更がなければ、再度実行しても成功し、記録は変わらない
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
     assert "新しく記録しました" not in result.output
-    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF")}
+    assert fixity.read_checksums(project / "checksums" / "1.sha256") == records
 
 
 def test_generate_records_added_file(project):
@@ -337,27 +359,74 @@ def test_generate_creates_checksums_dir_for_existing_project(project):
     assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF")}
 
 
-@pytest.mark.parametrize("problem", ["changed", "missing"])
-def test_generate_stops_on_changed_or_missing_file(project, problem):
+def test_generate_accepts_replaced_file(project):
+    """内容と更新日時が変わったファイルは、意図して置き換えたものとみなし、記録を更新する"""
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF v1")
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    replace_file(work / "fulltext.pdf", b"%PDF v2")
+
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "資料 1_bulletin のファイル fulltext.pdf が置き換えられたため、チェックサムの記録を更新しました"
+        in result.output
+    )
+    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF v2")}
+    assert (project / "public" / "1" / "data" / "fulltext.pdf").read_bytes() == (
+        b"%PDF v2"
+    )
+
+
+def test_generate_updates_mtime_of_unchanged_file(project):
+    """内容が同じで更新日時のみ変わったファイルは、メッセージを表示せず、更新日時の記録のみ更新する"""
+    work = add_work(project, "1_bulletin")
+    path = work / "fulltext.pdf"
+    path.write_bytes(b"%PDF")
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    replace_file(path, b"%PDF")
+
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert "チェックサム" not in result.output
+    records = fixity.read_checksums(project / "checksums" / "1.sha256")
+    assert records["fulltext.pdf"].mtime_ns == path.stat().st_mtime_ns
+
+    # 更新日時の記録を更新したので、その後の破損も検出できる
+    corrupt_file(path, b"%PDX")
+    assert runner.invoke(app, ["generate"]).exit_code == 1
+
+
+@pytest.mark.parametrize("problem", ["corrupted", "missing", "no_mtime"])
+def test_generate_stops_on_corrupted_or_missing_file(project, problem):
     work = add_work(project, "1_bulletin")
     (work / "fulltext.pdf").write_bytes(b"%PDF original")
     assert runner.invoke(app, ["generate"]).exit_code == 0
     shutil.rmtree(project / "public" / "1")
+    checksums_file = project / "checksums" / "1.sha256"
 
-    if problem == "changed":
-        (work / "fulltext.pdf").write_bytes(b"%PDF corrupted")
-        message = "ファイル fulltext.pdf が、記録したチェックサムと一致しません"
-    else:
+    if problem == "corrupted":
+        corrupt_file(work / "fulltext.pdf", b"%PDF corrupted")
+        message = "ファイル fulltext.pdf の内容が、記録したチェックサムと一致しません。ファイルの更新日時は変わっていません"
+    elif problem == "missing":
         (work / "fulltext.pdf").unlink()
         message = "ファイル fulltext.pdf が見つかりません"
+    else:
+        # 更新日時を記録していない場合は、置き換えたかどうか判断できないため、エラーとする
+        checksums_file.write_text(
+            f"{sha256(b'%PDF original')}  fulltext.pdf\n", encoding="utf-8"
+        )
+        replace_file(work / "fulltext.pdf", b"%PDF v2")
+        message = "ファイル fulltext.pdf の内容が、記録したチェックサムと一致しません"
     (work / "new.pdf").write_bytes(b"new")
+    recorded = checksums_file.read_text(encoding="utf-8")
 
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 1
     assert message in result.output
     assert "uv run togura generate --accept-changes 1" in result.output
     # 記録は変更せず、公開用のファイルも出力しない
-    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF original")}
+    assert checksums_file.read_text(encoding="utf-8") == recorded
     assert not (project / "public" / "1").exists()
 
 
@@ -366,7 +435,7 @@ def test_generate_stops_before_output_when_any_entry_has_problems(project):
     work1 = add_work(project, "1_bulletin")
     (work1 / "fulltext.pdf").write_bytes(b"%PDF original")
     assert runner.invoke(app, ["generate"]).exit_code == 0
-    (work1 / "fulltext.pdf").write_bytes(b"%PDF corrupted")
+    corrupt_file(work1 / "fulltext.pdf", b"%PDF corrupted")
     work2 = add_work(project, "2_bulletin")
     (work2 / "fulltext.pdf").write_bytes(b"%PDF 2")
 
@@ -378,23 +447,23 @@ def test_generate_stops_before_output_when_any_entry_has_problems(project):
 
 def test_generate_accept_changes(project):
     work1 = add_work(project, "1_bulletin")
-    (work1 / "fulltext.pdf").write_bytes(b"%PDF v1")
+    (work1 / "fulltext.pdf").write_bytes(b"%PDF 1")
     (work1 / "old.pdf").write_bytes(b"old")
     work2 = add_work(project, "2_bulletin")
     (work2 / "fulltext.pdf").write_bytes(b"%PDF 2")
     assert runner.invoke(app, ["generate"]).exit_code == 0
 
-    (work1 / "fulltext.pdf").write_bytes(b"%PDF v2")
     (work1 / "old.pdf").unlink()
-    (work2 / "fulltext.pdf").write_bytes(b"%PDF 2 v2")
+    corrupt_file(work2 / "fulltext.pdf", b"%PDF 2 fixed")
 
     result = runner.invoke(
         app, ["generate", "--accept-changes", "1", "--accept-changes", "2"]
     )
     assert result.exit_code == 0, result.output
     assert "資料 1_bulletin のチェックサムの記録を更新しました" in result.output
-    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF v2")}
-    assert checksums_of(project, "2") == {"fulltext.pdf": sha256(b"%PDF 2 v2")}
+    assert "資料 2_bulletin のチェックサムの記録を更新しました" in result.output
+    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF 1")}
+    assert checksums_of(project, "2") == {"fulltext.pdf": sha256(b"%PDF 2 fixed")}
 
     # 記録を更新したあとは、--accept-changes なしで成功する
     assert runner.invoke(app, ["generate"]).exit_code == 0
@@ -406,8 +475,8 @@ def test_generate_accept_changes_only_for_specified_entry(project):
     work2 = add_work(project, "2_bulletin")
     (work2 / "fulltext.pdf").write_bytes(b"%PDF 2")
     assert runner.invoke(app, ["generate"]).exit_code == 0
-    (work1 / "fulltext.pdf").write_bytes(b"%PDF 1 v2")
-    (work2 / "fulltext.pdf").write_bytes(b"%PDF 2 corrupted")
+    corrupt_file(work1 / "fulltext.pdf", b"%PDF 1 corrupted")
+    corrupt_file(work2 / "fulltext.pdf", b"%PDF 2 corrupted")
 
     result = runner.invoke(app, ["generate", "--accept-changes", "1"])
     assert result.exit_code == 1

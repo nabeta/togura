@@ -291,9 +291,12 @@ def check_checksums(
 ) -> None:
     """資料のファイルを記録したチェックサムと比べ、問題がなければ記録を更新する
 
-    記録とチェックサムが異なるファイルや、記録があるのに削除されたファイルがあれば、
-    エラーを表示して終了する。この場合、記録は変更しない。
-    accepted_ids で指定した登録番号の資料は、変更を意図したものとして記録を更新する
+    - 新しいファイル: 記録する
+    - チェックサムと更新日時が変わったファイル: 意図して置き換えたものとみなし、記録を更新する
+    - チェックサムが変わったのに更新日時が変わっていないファイル（破損した可能性がある）と、
+      記録があるのに見つからないファイル: エラーを表示して終了する。この場合、記録は変更しない
+
+    accepted_ids で指定した登録番号の資料は、エラーにせず、記録を現在のファイルで更新する
     """
     entry_ids = {entry["id"] for _, entry in entries}
     for entry_id in accepted_ids:
@@ -312,9 +315,9 @@ def check_checksums(
     ]
     if problems:
         for check in problems:
-            for name in check.changed:
+            for name in check.corrupted:
                 typer.echo(
-                    f"エラー: 資料 {check.entry_dir.name} のファイル {name} が、記録したチェックサムと一致しません。",
+                    f"エラー: 資料 {check.entry_dir.name} のファイル {name} の内容が、記録したチェックサムと一致しません。ファイルの更新日時は変わっていません。",
                     err=True,
                 )
             for name in check.missing:
@@ -326,9 +329,10 @@ def check_checksums(
             f"--accept-changes {check.entry_id}" for check in problems
         )
         typer.echo(
-            "ファイルが破損しているか、意図せず変更・削除された可能性があります。"
-            "意図していない変更の場合は、バックアップからファイルを復元してください。\n"
-            "ファイルを意図して置き換え・削除した場合は、以下のコマンドを実行して記録を更新してください。\n"
+            "ファイルが破損しているか、意図せず削除された可能性があります。"
+            "バックアップからファイルを復元してください。\n"
+            "ファイルが正しいことを確認した場合や、ファイルを意図して削除した場合は、"
+            "以下のコマンドを実行して記録を更新してください。\n"
             f"uv run togura generate {problem_ids}",
             err=True,
         )
@@ -336,14 +340,17 @@ def check_checksums(
 
     added = 0
     for check in checks:
-        if check.entry_id in accepted_ids:
+        accepted = check.entry_id in accepted_ids
+        if check.outdated or accepted:
             fixity.record(check, checksums_dir)
-            if check.changed or check.missing:
-                typer.echo(
-                    f"資料 {check.entry_dir.name} のチェックサムの記録を更新しました。"
-                )
-        elif check.added:
-            fixity.record(check, checksums_dir)
+        for name in check.replaced:
+            typer.echo(
+                f"資料 {check.entry_dir.name} のファイル {name} が置き換えられたため、チェックサムの記録を更新しました。"
+            )
+        if accepted and check.has_problems:
+            typer.echo(
+                f"資料 {check.entry_dir.name} のチェックサムの記録を更新しました。"
+            )
         added += len(check.added)
     if added:
         typer.echo(f"{added}件のファイルのチェックサムを新しく記録しました。")
