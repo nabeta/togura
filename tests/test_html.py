@@ -134,6 +134,9 @@ def test_generate_iiif_manifest(site):
     show2 = (output_dir / "2" / "ro-crate-preview.html").read_text(encoding="utf-8")
     assert f'{{ manifestId: "{BASE_URL}/1/manifest.json" }}' in show1
     assert "iiif-viewer" not in show2
+    # JaLC XMLなどと並べて、マニフェストへのリンクを表示する
+    assert '<a href="manifest.json" rel="nofollow">IIIF Manifest</a>' in show1
+    assert 'href="manifest.json"' not in show2
 
 
 def test_template_dir(tmp_path, monkeypatch):

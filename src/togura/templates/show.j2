@@ -373,5 +373,9 @@
     {% if entry.identifier_registration %}
       <a href="jalc.xml" rel="nofollow">JaLC XML</a>
     {% endif %}
+    {# generate コマンドで出力したIIIFマニフェスト（画像ファイルのある資料のみ） #}
+    {% if iiif_manifest %}
+      <a href="manifest.json" rel="nofollow">IIIF Manifest</a>
+    {% endif %}
   {% endcall %}
 {% endblock %}
