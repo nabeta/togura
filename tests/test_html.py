@@ -95,13 +95,15 @@ def test_generate_skips_entry_without_title(site):
 
 
 def test_generate_files_and_base_url(site):
-    """詳細画面のファイルは名前順で、隠しファイルとフォルダは除く。引数の base_url を使用する"""
+    """詳細画面のファイルは data フォルダのファイルを名前順で表示し、隠しファイルとフォルダは除く。
+    引数の base_url を使用する"""
     data_dir, output_dir = site
     path = add_entry(data_dir, "1_a")
-    (path / "b.pdf").write_bytes(b"%PDF")
-    (path / "a.csv").write_text("x", encoding="utf-8")
-    (path / ".DS_Store").write_bytes(b"\x00")
-    (path / "subdir").mkdir()
+    (path / "data").mkdir()
+    (path / "data" / "b.pdf").write_bytes(b"%PDF")
+    (path / "data" / "a.csv").write_text("x", encoding="utf-8")
+    (path / "data" / ".DS_Store").write_bytes(b"\x00")
+    (path / "data" / "subdir").mkdir()
     html.generate(data_dir, output_dir, BASE_URL)
     show = (output_dir / "1" / "ro-crate-preview.html").read_text(encoding="utf-8")
     assert re.findall(r'href="\./data/([^"]+)"', show) == ["a.csv", "b.pdf"]

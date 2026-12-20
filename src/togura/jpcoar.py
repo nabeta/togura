@@ -1,11 +1,12 @@
-import glob
 import logging
 import mimetypes
 import os
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
-# 公開用のフォルダ（public/<登録番号>）で、資料のファイルを保存するサブフォルダの名前
+# 資料のファイルを保存するサブフォルダの名前。work/<登録番号>_<任意の文字列>/data の
+# ファイルを、public/<登録番号>/data に出力する
 DATA_DIR = "data"
 
 logger = logging.getLogger(__name__)
@@ -1237,12 +1238,22 @@ def add_file(entry, root):
                 elem_file_version.text = file["version"]
 
 
+def data_files(entry_dir) -> list[Path]:
+    """資料のフォルダの data サブフォルダにあるファイルの一覧（名前順）。隠しファイルとフォルダは除く"""
+    data_dir = Path(entry_dir) / DATA_DIR
+    if not data_dir.is_dir():
+        return []
+    return sorted(
+        path
+        for path in data_dir.iterdir()
+        if path.is_file() and not path.name.startswith(".")
+    )
+
+
 def add_directory_file(data_dir, entry, root, base_url):
-    """実ファイルの情報をメタデータに追加する"""
-    for file in glob.glob(f"{data_dir}/*"):
-        filename = os.path.basename(file)
-        if filename == "jpcoar20.yaml":
-            continue
+    """実ファイル（data サブフォルダのファイル）の情報をメタデータに追加する"""
+    for file in data_files(data_dir):
+        filename = file.name
 
         elem_file = ET.SubElement(root, ET.QName(ns["jpcoar"], "file"))
         elem_file_uri = ET.SubElement(

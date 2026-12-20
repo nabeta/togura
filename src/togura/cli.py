@@ -18,6 +18,7 @@ from ruamel.yaml import YAML, YAMLError
 import togura.migrate as migrate_repository
 from togura import html, importer, jalc, jpcoar, resourcesync, ro_crate
 from togura.config import Config, write_config
+from togura.jpcoar import DATA_DIR
 
 __version__ = metadata.version("togura")
 app = typer.Typer()
@@ -211,6 +212,27 @@ def check_work_files(paths: list[Path]) -> None:
         raise typer.Exit(code=1)
 
 
+def check_entry_files(paths: list[Path]) -> None:
+    """資料のフォルダに jpcoar20.yaml と data フォルダ以外のファイル・フォルダがあれば、
+    エラーを表示して終了する。資料のファイルは data フォルダの中に保存する"""
+    misplaced = [
+        file
+        for path in paths
+        for file in sorted(path.iterdir())
+        if not file.name.startswith(".")
+        and file.name != "jpcoar20.yaml"
+        and not (file.name == DATA_DIR and file.is_dir())
+    ]
+    if misplaced:
+        for file in misplaced:
+            typer.echo(
+                f"エラー: 資料のフォルダ {file.parent.name} に {file.name} があります。"
+                f"資料のファイルは {file.parent.name}/{DATA_DIR} フォルダの中に保存してください。",
+                err=True,
+            )
+        raise typer.Exit(code=1)
+
+
 def check_entry_ids(paths: list[Path]) -> None:
     """登録番号の書式と重複を確認し、問題があればエラーを表示して終了する"""
     for path in paths:
@@ -329,6 +351,7 @@ def generate(
     paths = sorted(path for path in data_dir.glob("*") if not path.name.startswith("."))
     # 出力を始める前に、work フォルダの中身、すべての資料の登録番号とメタデータを確認する
     check_work_files(paths)
+    check_entry_files(paths)
     check_entry_ids(paths)
     warn_leading_zero_dirs(paths)
     entries = load_entries(paths)

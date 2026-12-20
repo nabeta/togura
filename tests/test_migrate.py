@@ -155,3 +155,38 @@ def test_metadata_only_skips_download(tmp_path, monkeypatch):
     with patch.object(migrate.requests, "get") as get:
         run_migrate(tmp_path, monkeypatch, SOURCE_XML, metadata_only=True)
     get.assert_not_called()
+
+
+def test_download_files_to_data_dir(tmp_path, monkeypatch):
+    """移行元と同じホストのファイルは、資料のフォルダの data フォルダに保存する"""
+    monkeypatch.chdir(tmp_path)
+    record = build_oai_record(XML_DIR / "05_doctoral_thesis_oa.xml")
+    with (
+        patch.object(migrate, "Scythe") as scythe_cls,
+        patch.object(migrate.requests, "get") as get,
+    ):
+        scythe_cls.return_value.list_records.return_value = iter([record])
+        get.return_value.status_code = 200
+        get.return_value.content = b"%PDF"
+        migrate.migrate(
+            "http://repository.dl.itc.u-tokyo.ac.jp/oai",
+            "jpcoar_2.0",
+            "2000-01-01",
+            "2100-01-01",
+            "export",
+            False,
+        )
+    [entry_dir] = (tmp_path / "export").iterdir()
+    assert sorted(p.name for p in entry_dir.iterdir()) == ["data", "jpcoar20.yaml"]
+    assert sorted(p.name for p in (entry_dir / "data").iterdir()) == [
+        "abstract.pdf",
+        "abstract_of_review.pdf",
+        "fulltext.pdf",
+    ]
+    assert (entry_dir / "data" / "fulltext.pdf").read_bytes() == b"%PDF"
+
+
+def test_metadata_only_does_not_create_data_dir(tmp_path, monkeypatch):
+    """メタデータのみの移行では、data フォルダを作成しない"""
+    entry_dir = run_migrate(tmp_path, monkeypatch, SOURCE_XML, metadata_only=True)
+    assert [p.name for p in entry_dir.iterdir()] == ["jpcoar20.yaml"]

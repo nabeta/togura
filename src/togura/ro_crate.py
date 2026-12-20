@@ -1,5 +1,4 @@
 import datetime
-import glob
 import hashlib
 import mimetypes
 import os
@@ -14,7 +13,7 @@ from rocrate.model.person import Person
 from rocrate.rocrate import ROCrate
 from ruamel.yaml import YAML
 
-from togura.jpcoar import DATA_DIR
+from togura.jpcoar import DATA_DIR, data_files
 
 logger = getLogger(__name__)
 logger.setLevel(DEBUG)
@@ -31,13 +30,10 @@ def generate(data_dir, output_dir, root):
     crate = ROCrate(gen_preview=False)
     crate.name = entry["title"][0]["title"]
 
-    # ファイルを追加する。資料のファイルは data サブフォルダに出力し、
+    # ファイルを追加する。資料のフォルダの data サブフォルダのファイルを data サブフォルダに出力し、
     # メタデータのファイル（jpcoar20.xml・jalc.xml・ro-crate-metadata.json）と分ける
-    for file in glob.glob(f"{data_dir}/*"):
-        filename = os.path.basename(file)
-        if filename == "jpcoar20.yaml":
-            continue
-
+    for file in data_files(data_dir):
+        filename = file.name
         crate.add_file(
             file,
             dest_path=f"{DATA_DIR}/{filename}",
