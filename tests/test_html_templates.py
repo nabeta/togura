@@ -172,6 +172,8 @@ def test_show_renders_sample(env, sample):
     assert ("jalc.xml" in hrefs) == bool(entry.get("identifier_registration"))
     assert "jpcoar20.xml" in hrefs
     assert "ro-crate-metadata.json" in hrefs
+    # IIIFマニフェストへのリンクは、マニフェストを出力したときだけ表示される
+    assert "manifest.json" not in hrefs
 
     assert f"最終更新日: {NOW}" in doc.text()
 
