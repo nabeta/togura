@@ -470,7 +470,7 @@ uv run togura migrate --base-url https://another.repo.example.ac.jp/oai --export
 
 アクセスが制限されているファイルなど、移行元のサーバがファイルを返さなかった（HTTPのステータスコードが200以外の）場合は、ダウンロードせず、警告としてファイルのURLを表示します。必要に応じて、移行元のリポジトリから手動でダウンロードしてください。
 
-なお、指定した期間に登録された資料がない場合、以下のエラーが出力されます。対象の期間を広げて、再度実行してください。
+指定した期間に登録された資料がない場合、以下のエラーが出力されます。対象の期間を広げて、再度実行してください。
 
 ```
 NoRecordsMatch: The combination of the values of the from, until, set and
