@@ -1,6 +1,5 @@
 import datetime
 import glob
-import hashlib
 import mimetypes
 import os
 import re
@@ -14,6 +13,8 @@ from rocrate.model.person import Person
 from rocrate.rocrate import ROCrate
 from ruamel.yaml import YAML
 
+# RO-Crate 1.3のJSON-LDのコンテキストでは、sha256 は http://schema.org/sha256 と定義されている
+from togura.fixity import sha256_of
 from togura.jpcoar import DATA_DIR
 
 logger = getLogger(__name__)
@@ -91,19 +92,6 @@ def generate(data_dir, output_dir, root):
         # ディレクトリを出力
         crate_dir = os.path.join(output_dir, entry_id)
         crate.write(crate_dir)
-
-
-def sha256_of(path, chunk_size=1024 * 1024):
-    """ファイルのSHA-256のハッシュ値（16進数の文字列）
-
-    RO-Crate 1.3のJSON-LDのコンテキストでは、sha256 は http://schema.org/sha256 と定義されている。
-    大きなファイルでもメモリを使いすぎないよう、分割して読み込む
-    """
-    digest = hashlib.sha256()
-    with open(path, "rb") as file:
-        while chunk := file.read(chunk_size):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def orcid_of(person):

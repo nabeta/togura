@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 from pathlib import Path
 
@@ -5,6 +6,7 @@ import pytest
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
+from togura import fixity
 from togura.cli import app, create_project_files, warn_leading_zero_dirs
 
 runner = CliRunner()
@@ -283,3 +285,147 @@ def test_generate_invalid_yaml(project, content, message):
     assert f"エラー: {message}" in result.output
     assert str(work / "jpcoar20.yaml") in result.output
     assert not (project / "public" / "1").exists()
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+# チェックサムの記録と確認
+
+
+def checksums_of(project, entry_id):
+    return fixity.read_checksums(project / "checksums" / f"{entry_id}.sha256")
+
+
+def test_generate_records_checksums(project):
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert "1件のファイルのチェックサムを新しく記録しました" in result.output
+    # メタデータのファイル jpcoar20.yaml は記録しない
+    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF")}
+
+    # 変更がなければ、再度実行しても成功し、記録は変わらない
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert "新しく記録しました" not in result.output
+    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF")}
+
+
+def test_generate_records_added_file(project):
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF")
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    (work / "data.csv").write_bytes(b"a,b")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert checksums_of(project, "1") == {
+        "data.csv": sha256(b"a,b"),
+        "fulltext.pdf": sha256(b"%PDF"),
+    }
+
+
+def test_generate_creates_checksums_dir_for_existing_project(project):
+    """checksums フォルダのない、以前のバージョンで作成したToguraのフォルダでも動作する"""
+    (project / "checksums").rmdir()
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF")}
+
+
+@pytest.mark.parametrize("problem", ["changed", "missing"])
+def test_generate_stops_on_changed_or_missing_file(project, problem):
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF original")
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    shutil.rmtree(project / "public" / "1")
+
+    if problem == "changed":
+        (work / "fulltext.pdf").write_bytes(b"%PDF corrupted")
+        message = "ファイル fulltext.pdf が、記録したチェックサムと一致しません"
+    else:
+        (work / "fulltext.pdf").unlink()
+        message = "ファイル fulltext.pdf が見つかりません"
+    (work / "new.pdf").write_bytes(b"new")
+
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert message in result.output
+    assert "uv run togura generate --accept-changes 1" in result.output
+    # 記録は変更せず、公開用のファイルも出力しない
+    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF original")}
+    assert not (project / "public" / "1").exists()
+
+
+def test_generate_stops_before_output_when_any_entry_has_problems(project):
+    """問題のある資料が1件でもあれば、ほかの資料のファイルも出力しない"""
+    work1 = add_work(project, "1_bulletin")
+    (work1 / "fulltext.pdf").write_bytes(b"%PDF original")
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    (work1 / "fulltext.pdf").write_bytes(b"%PDF corrupted")
+    work2 = add_work(project, "2_bulletin")
+    (work2 / "fulltext.pdf").write_bytes(b"%PDF 2")
+
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert not (project / "public" / "2").exists()
+    assert checksums_of(project, "2") == {}
+
+
+def test_generate_accept_changes(project):
+    work1 = add_work(project, "1_bulletin")
+    (work1 / "fulltext.pdf").write_bytes(b"%PDF v1")
+    (work1 / "old.pdf").write_bytes(b"old")
+    work2 = add_work(project, "2_bulletin")
+    (work2 / "fulltext.pdf").write_bytes(b"%PDF 2")
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+
+    (work1 / "fulltext.pdf").write_bytes(b"%PDF v2")
+    (work1 / "old.pdf").unlink()
+    (work2 / "fulltext.pdf").write_bytes(b"%PDF 2 v2")
+
+    result = runner.invoke(
+        app, ["generate", "--accept-changes", "1", "--accept-changes", "2"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "資料 1_bulletin のチェックサムの記録を更新しました" in result.output
+    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF v2")}
+    assert checksums_of(project, "2") == {"fulltext.pdf": sha256(b"%PDF 2 v2")}
+
+    # 記録を更新したあとは、--accept-changes なしで成功する
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+
+
+def test_generate_accept_changes_only_for_specified_entry(project):
+    work1 = add_work(project, "1_bulletin")
+    (work1 / "fulltext.pdf").write_bytes(b"%PDF 1")
+    work2 = add_work(project, "2_bulletin")
+    (work2 / "fulltext.pdf").write_bytes(b"%PDF 2")
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    (work1 / "fulltext.pdf").write_bytes(b"%PDF 1 v2")
+    (work2 / "fulltext.pdf").write_bytes(b"%PDF 2 corrupted")
+
+    result = runner.invoke(app, ["generate", "--accept-changes", "1"])
+    assert result.exit_code == 1
+    assert "資料 2_bulletin のファイル fulltext.pdf" in result.output
+    assert "資料 1_bulletin" not in result.output
+    assert checksums_of(project, "1") == {"fulltext.pdf": sha256(b"%PDF 1")}
+
+
+def test_generate_accept_changes_unknown_entry(project):
+    add_work(project, "1_bulletin")
+    result = runner.invoke(app, ["generate", "--accept-changes", "999"])
+    assert result.exit_code == 1
+    assert "登録番号 999 の資料が work フォルダにありません" in result.output
+
+
+def test_generate_invalid_checksums_file(project):
+    add_work(project, "1_bulletin")
+    (project / "checksums" / "1.sha256").write_text("broken\n", encoding="utf-8")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert "1.sha256 の 1 行目の書式が正しくありません" in result.output
