@@ -7,7 +7,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from jinja2 import Environment, FileSystemLoader
 from ruamel.yaml import YAML
 
 from togura import html
@@ -82,8 +81,8 @@ def parse(source):
 
 @pytest.fixture(scope="module")
 def env():
-    env = Environment(loader=FileSystemLoader(TEMPLATE_DIR, encoding="utf8"))
-    env.filters["filename"] = html.filename
+    # generate コマンドと同じ設定（自動エスケープなど）の環境を使う
+    env = html.create_environment(TEMPLATE_DIR)
     env.globals["now"] = NOW
     return env
 
@@ -176,6 +175,37 @@ def test_show_renders_sample(env, sample):
     assert "manifest.json" not in hrefs
 
     assert f"最終更新日: {NOW}" in doc.text()
+
+
+def test_show_escapes_metadata(env):
+    title = '<script>alert("x")</script> & <b>太字</b>'
+    entry = minimal_entry(
+        title=[{"lang": "en", "title": title}],
+        identifier=['https://example.jp/?a=1&b="2"'],
+    )
+    source = env.get_template("show.j2").render(
+        entry=entry, files=[], base_url=BASE_URL, site_name="A&B <サイト>"
+    )
+    # 値がタグとして解釈されない
+    assert "<script>alert" not in source
+    assert "<b>太字</b>" not in source
+    doc = parse(source)
+    assert not list(doc.iter("b"))
+    # エスケープした値は元の文字列として表示される
+    assert next(doc.iter("h1")).text() == title
+    assert next(doc.iter("title")).text() == f"{title} | A&B <サイト>"
+    hrefs = [a.attrs.get("href") for a in doc.iter("a")]
+    assert 'https://example.jp/?a=1&b="2"' in hrefs
+
+
+def test_index_escapes_metadata(env):
+    entry = minimal_entry(title=[{"lang": "en", "title": "<i>斜体</i>"}])
+    source = env.get_template("index_page.j2").render(
+        entries=[entry], page=1, per_page=100, site_name="A&B"
+    )
+    doc = parse(source)
+    assert not list(doc.iter("i"))
+    assert "<i>斜体</i>" in doc.text()
 
 
 def test_show_relative_links(env):

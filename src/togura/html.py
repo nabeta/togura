@@ -39,7 +39,10 @@ def template_dir() -> Path:
 
 def create_environment(templates: Path) -> Environment:
     """テンプレートを読み込むJinjaの環境を作成する"""
-    env = Environment(loader=FileSystemLoader(templates, encoding="utf8"))
+    # 資料のメタデータに含まれる "<" や "&" などの文字をエスケープする
+    env = Environment(
+        loader=FileSystemLoader(templates, encoding="utf8"), autoescape=True
+    )
     env.filters["filename"] = filename
     # 最終更新日として表示する日時
     # Jinja2はenv.globalsの型を既定の値から推論するため、任意の値を入れられるようにする
