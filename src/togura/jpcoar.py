@@ -26,6 +26,11 @@ for key, uri in ns.items():
     ET.register_namespace(key, uri)
 
 
+def qname(prefix: str, local_name: str) -> str:
+    """名前空間の接頭辞とローカル名から、ElementTreeの"{URI}ローカル名"形式の名前を返す"""
+    return f"{{{ns[prefix]}}}{local_name}"
+
+
 def access_rights_uri(string):
     match string:
         case "embargoed access":
@@ -227,16 +232,16 @@ def jpcoar_identifier_type(string):
 
 def generate(entry, base_url):
     """JPCOARスキーマのXMLを作成する"""
-    root = ET.Element(ET.QName(ns["jpcoar"], "jpcoar"))
+    root = ET.Element(qname("jpcoar", "jpcoar"))
     root.set(
-        ET.QName(ns["xsi"], "schemaLocation"),
+        qname("xsi", "schemaLocation"),
         "https://github.com/JPCOAR/schema/blob/master/2.0/ jpcoar_scm.xsd",
     )
 
     # 1 タイトル
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/1
     for d in entry["title"]:
-        title = ET.SubElement(root, ET.QName(ns["dc"], "title"))
+        title = ET.SubElement(root, qname("dc", "title"))
         title.text = d["title"]
         if d.get("lang") is not None:
             title.set("xml:lang", d["lang"])
@@ -245,7 +250,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/2
     if entry.get("alternative"):
         for d in entry["alternative"]:
-            alternative = ET.SubElement(root, ET.QName(ns["dcterms"], "alternative"))
+            alternative = ET.SubElement(root, qname("dcterms", "alternative"))
             alternative.text = d["title"]
             if d.get("lang") is not None:
                 alternative.set("xml:lang", d["lang"])
@@ -263,7 +268,7 @@ def generate(entry, base_url):
     # 5 アクセス権
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/5
     if entry.get("access_rights"):
-        access_rights = ET.SubElement(root, ET.QName(ns["dcterms"], "accessRights"))
+        access_rights = ET.SubElement(root, qname("dcterms", "accessRights"))
         access_rights.set("rdf:resource", access_rights_uri(entry["access_rights"]))
         access_rights.text = entry["access_rights"]
 
@@ -271,11 +276,11 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/6
     if entry.get("rights"):
         for d in entry["rights"]:
-            rights = ET.SubElement(root, ET.QName(ns["dc"], "rights"))
+            rights = ET.SubElement(root, qname("dc", "rights"))
             if d.get("rights"):
                 rights.text = d["rights"]
             if d.get("rights_uri"):
-                rights.set(ET.QName(ns["rdf"], "resource"), d["rights_uri"])
+                rights.set(qname("rdf", "resource"), d["rights_uri"])
             if d.get("lang") is not None:
                 rights.set("xml:lang", d["lang"])
 
@@ -283,14 +288,14 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7
     if entry.get("rights_holder"):
         for d in entry["rights_holder"]:
-            rights_holder = ET.SubElement(root, ET.QName(ns["jpcoar"], "rightsHolder"))
+            rights_holder = ET.SubElement(root, qname("jpcoar", "rightsHolder"))
             # 権利者識別子
             # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.1
             if d.get("name_identifier"):
                 for d_identifier in d["name_identifier"]:
                     name_identifier = ET.SubElement(
                         rights_holder,
-                        ET.QName(ns["jpcoar"], "nameIdentifier"),
+                        qname("jpcoar", "nameIdentifier"),
                         {
                             "nameIdentifierScheme": d_identifier["identifier_scheme"],
                             "nameIdentifierURI": d_identifier["identifier"],
@@ -302,7 +307,7 @@ def generate(entry, base_url):
             if d.get("rights_holder_name"):
                 for d_name in d["rights_holder_name"]:
                     rights_holder_name = ET.SubElement(
-                        rights_holder, ET.QName(ns["jpcoar"], "rightsHolderName")
+                        rights_holder, qname("jpcoar", "rightsHolderName")
                     )
                     rights_holder_name.text = d_name["name"]
                     if d_name.get("lang") is not None:
@@ -312,7 +317,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/8
     if entry.get("subject"):
         for d in entry["subject"]:
-            subject = ET.SubElement(root, ET.QName(ns["jpcoar"], "subject"))
+            subject = ET.SubElement(root, qname("jpcoar", "subject"))
             subject.text = d["subject"]
             if d.get("subject_scheme"):
                 subject.set("subjectScheme", d["subject_scheme"])
@@ -325,7 +330,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/9
     if entry.get("description"):
         for d in entry["description"]:
-            description = ET.SubElement(root, ET.QName(ns["datacite"], "description"))
+            description = ET.SubElement(root, qname("datacite", "description"))
             description.text = d["description"]
             if d.get("description_type") is not None:
                 description.set("descriptionType", d["description_type"])
@@ -336,7 +341,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/10
     if entry.get("publisher"):
         for d in entry["publisher"]:
-            publisher = ET.SubElement(root, ET.QName(ns["dc"], "publisher"))
+            publisher = ET.SubElement(root, qname("dc", "publisher"))
             publisher.text = d["publisher"]
             if d.get("lang") is not None:
                 publisher.set("xml:lang", d["lang"])
@@ -351,7 +356,7 @@ def generate(entry, base_url):
     if entry.get("date"):
         for d in entry["date"]:
             date = ET.SubElement(
-                root, ET.QName(ns["datacite"], "date"), {"dateType": d["date_type"]}
+                root, qname("datacite", "date"), {"dateType": d["date_type"]}
             )
             date.text = str(d["date"])
 
@@ -359,29 +364,29 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/13
     if entry.get("dcterms_date"):
         for d in entry["dcterms_date"]:
-            date = ET.SubElement(root, ET.QName(ns["dcterms"], "date"))
+            date = ET.SubElement(root, qname("dcterms", "date"))
             date.text = str(d["date"])
 
     # 14 言語
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/14
     if entry.get("language"):
         for d in entry["language"]:
-            language = ET.SubElement(root, ET.QName(ns["dc"], "language"))
+            language = ET.SubElement(root, qname("dc", "language"))
             language.text = d
 
     # 15 資源タイプ
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/15
     resource_type = ET.SubElement(
         root,
-        ET.QName(ns["dc"], "type"),
-        {ET.QName(ns["rdf"], "resource"): resource_type_uri(entry["type"])},
+        qname("dc", "type"),
+        {qname("rdf", "resource"): resource_type_uri(entry["type"])},
     )
     resource_type.text = entry["type"]
 
     # 16 バージョン情報
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/16
     if entry.get("version"):
-        version = ET.SubElement(root, ET.QName(ns["datacite"], "version"))
+        version = ET.SubElement(root, qname("datacite", "version"))
         version.text = entry["version"]
 
     # 17 出版タイプ
@@ -389,8 +394,8 @@ def generate(entry, base_url):
     if entry.get("text_version"):
         text_version = ET.SubElement(
             root,
-            ET.QName(ns["oaire"], "version"),
-            {ET.QName(ns["rdf"], "resource"): text_version_uri(entry["text_version"])},
+            qname("oaire", "version"),
+            {qname("rdf", "resource"): text_version_uri(entry["text_version"])},
         )
         text_version.text = entry["text_version"]
 
@@ -403,7 +408,7 @@ def generate(entry, base_url):
     if entry.get("identifier_registration"):
         identifier_registration = ET.SubElement(
             root,
-            ET.QName(ns["jpcoar"], "identifierRegistration"),
+            qname("jpcoar", "identifierRegistration"),
             {"identifierType": entry["identifier_registration"]["identifier_type"]},
         )
         identifier_registration.text = entry["identifier_registration"]["identifier"]
@@ -412,14 +417,14 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/20
     if entry.get("relation"):
         for relation in entry["relation"]:
-            elem_relation = ET.SubElement(root, ET.QName(ns["jpcoar"], "relation"))
+            elem_relation = ET.SubElement(root, qname("jpcoar", "relation"))
             if relation.get("relation_type") is not None:
                 elem_relation.set("relationType", relation["relation_type"])
             # 関連識別子
             # https://schema.irdb.nii.ac.jp/ja/schema/2.0/20-.1
             if relation.get("related_identifier") is not None:
                 elem_related_identifier = ET.SubElement(
-                    elem_relation, ET.QName(ns["jpcoar"], "relatedIdentifier")
+                    elem_relation, qname("jpcoar", "relatedIdentifier")
                 )
                 elem_related_identifier.text = relation["related_identifier"][
                     "identifier"
@@ -435,7 +440,7 @@ def generate(entry, base_url):
             if relation.get("related_title") is not None:
                 for related_title in relation["related_title"]:
                     elem_related_title = ET.SubElement(
-                        elem_relation, ET.QName(ns["jpcoar"], "relatedTitle")
+                        elem_relation, qname("jpcoar", "relatedTitle")
                     )
                     elem_related_title.text = related_title["related_title"]
                     if related_title.get("lang") is not None:
@@ -445,7 +450,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/21
     if entry.get("temporal"):
         for d in entry["temporal"]:
-            temporal = ET.SubElement(root, ET.QName(ns["dcterms"], "temporal"))
+            temporal = ET.SubElement(root, qname("dcterms", "temporal"))
             temporal.text = d["temporal"]
             if d.get("lang") is not None:
                 temporal.set("xml:lang", d["lang"])
@@ -466,7 +471,7 @@ def generate(entry, base_url):
         for d in entry["source_identifier"]:
             source_identifier = ET.SubElement(
                 root,
-                ET.QName(ns["jpcoar"], "sourceIdentifier"),
+                qname("jpcoar", "sourceIdentifier"),
                 {"identifierType": d["identifier_type"]},
             )
             source_identifier.text = d["identifier"]
@@ -475,7 +480,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/25
     if entry.get("source_title"):
         for d in entry["source_title"]:
-            source_title = ET.SubElement(root, ET.QName(ns["jpcoar"], "sourceTitle"))
+            source_title = ET.SubElement(root, qname("jpcoar", "sourceTitle"))
             source_title.text = d["source_title"]
             if d.get("lang") is not None:
                 source_title.set("xml:lang", d["lang"])
@@ -483,46 +488,44 @@ def generate(entry, base_url):
     # 26 巻
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/26
     if entry.get("volume"):
-        volume = ET.SubElement(root, ET.QName(ns["jpcoar"], "volume"))
+        volume = ET.SubElement(root, qname("jpcoar", "volume"))
         volume.text = entry["volume"]
 
     # 27 号
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/27
     if entry.get("issue"):
-        issue = ET.SubElement(root, ET.QName(ns["jpcoar"], "issue"))
+        issue = ET.SubElement(root, qname("jpcoar", "issue"))
         issue.text = entry["issue"]
 
     # 28 ページ数
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/28
     if entry.get("num_pages"):
-        num_pages = ET.SubElement(root, ET.QName(ns["jpcoar"], "numPages"))
+        num_pages = ET.SubElement(root, qname("jpcoar", "numPages"))
         num_pages.text = str(entry["num_pages"])
 
     # 29 開始ページ
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/29
     if entry.get("page_start"):
-        page_start = ET.SubElement(root, ET.QName(ns["jpcoar"], "pageStart"))
+        page_start = ET.SubElement(root, qname("jpcoar", "pageStart"))
         page_start.text = entry["page_start"]
 
     # 30 終了ページ
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/30
     if entry.get("page_end"):
-        page_end = ET.SubElement(root, ET.QName(ns["jpcoar"], "pageEnd"))
+        page_end = ET.SubElement(root, qname("jpcoar", "pageEnd"))
         page_end.text = entry["page_end"]
 
     # 31 学位授与番号
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/31
     if entry.get("dissertation_number"):
-        dissertation_number = ET.SubElement(
-            root, ET.QName(ns["dcndl"], "dissertationNumber")
-        )
+        dissertation_number = ET.SubElement(root, qname("dcndl", "dissertationNumber"))
         dissertation_number.text = entry["dissertation_number"]
 
     # 32 学位名
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/32
     if entry.get("degree_name"):
         for d in entry["degree_name"]:
-            degree_name = ET.SubElement(root, ET.QName(ns["dcndl"], "degreeName"))
+            degree_name = ET.SubElement(root, qname("dcndl", "degreeName"))
             degree_name.text = d["degree_name"]
             if d.get("lang") is not None:
                 degree_name.set("xml:lang", d["lang"])
@@ -530,19 +533,19 @@ def generate(entry, base_url):
     # 33 学位授与年月日
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/33
     if entry.get("date_granted"):
-        date_granted = ET.SubElement(root, ET.QName(ns["dcndl"], "dateGranted"))
+        date_granted = ET.SubElement(root, qname("dcndl", "dateGranted"))
         date_granted.text = str(entry["date_granted"])
 
     # 34 学位授与機関
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/34
     if entry.get("degree_grantor"):
-        degree_grantor = ET.SubElement(root, ET.QName(ns["jpcoar"], "degreeGrantor"))
+        degree_grantor = ET.SubElement(root, qname("jpcoar", "degreeGrantor"))
         for d in entry["degree_grantor"]:
             if d.get("name_identifier"):
                 for i in d["name_identifier"]:
                     for i in d["name_identifier"]:
                         name_identifier = ET.SubElement(
-                            degree_grantor, ET.QName(ns["jpcoar"], "nameIdentifier")
+                            degree_grantor, qname("jpcoar", "nameIdentifier")
                         )
                         if i.get("name_identifier_scheme"):
                             name_identifier.set(
@@ -552,7 +555,7 @@ def generate(entry, base_url):
             if d.get("degree_grantor_name"):
                 for i in d["degree_grantor_name"]:
                     degree_grantor_name = ET.SubElement(
-                        degree_grantor, ET.QName(ns["jpcoar"], "degreeGrantorName")
+                        degree_grantor, qname("jpcoar", "degreeGrantorName")
                     )
                     degree_grantor_name.text = i["name"]
                     if i.get("lang") is not None:
@@ -567,7 +570,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/36
     if entry.get("edition"):
         for d in entry["edition"]:
-            edition = ET.SubElement(root, ET.QName(ns["dcndl"], "edition"))
+            edition = ET.SubElement(root, qname("dcndl", "edition"))
             edition.text = d["edition"]
             if d.get("lang") is not None:
                 edition.set("xml:lang", d["lang"])
@@ -576,7 +579,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/37
     if entry.get("volume_title"):
         for d in entry["volume_title"]:
-            volume_title = ET.SubElement(root, ET.QName(ns["dcndl"], "volumeTitle"))
+            volume_title = ET.SubElement(root, qname("dcndl", "volumeTitle"))
             volume_title.text = d["volume_title"]
             if d.get("lang") is not None:
                 volume_title.set("xml:lang", d["lang"])
@@ -585,16 +588,14 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/38
     if entry.get("original_language"):
         for d in entry["original_language"]:
-            original_language = ET.SubElement(
-                root, ET.QName(ns["dcndl"], "originalLanguage")
-            )
+            original_language = ET.SubElement(root, qname("dcndl", "originalLanguage"))
             original_language.text = d
 
     # 39 大きさ
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/39
     if entry.get("extent"):
         for d in entry["extent"]:
-            extent = ET.SubElement(root, ET.QName(ns["dcterms"], "extent"))
+            extent = ET.SubElement(root, qname("dcterms", "extent"))
             extent.text = d["extent"]
             if d.get("lang") is not None:
                 extent.set("xml:lang", d["lang"])
@@ -603,7 +604,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/40
     if entry.get("format"):
         for d in entry["format"]:
-            format = ET.SubElement(root, ET.QName(ns["jpcoar"], "format"))
+            format = ET.SubElement(root, qname("jpcoar", "format"))
             format.text = d["format"]
             if d.get("lang") is not None:
                 format.set("xml:lang", d["lang"])
@@ -611,11 +612,11 @@ def generate(entry, base_url):
     # 41 所蔵機関
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/41
     if entry.get("holding_agent"):
-        holding_agent = ET.SubElement(root, ET.QName(ns["jpcoar"], "holdingAgent"))
+        holding_agent = ET.SubElement(root, qname("jpcoar", "holdingAgent"))
         if entry["holding_agent"]["holding_agent_name_identifier"] is not None:
             holding_agent_name_identifier = ET.SubElement(
                 holding_agent,
-                ET.QName(ns["jpcoar"], "holdingAgentNameIdentifier"),
+                qname("jpcoar", "holdingAgentNameIdentifier"),
                 {
                     "nameIdentifierScheme": entry["holding_agent"][
                         "holding_agent_name_identifier"
@@ -627,7 +628,7 @@ def generate(entry, base_url):
             ]["identifier"]
         for d_name in entry["holding_agent"]["holding_agent_name"]:
             holding_agent_name = ET.SubElement(
-                holding_agent, ET.QName(ns["jpcoar"], "holdingAgentName")
+                holding_agent, qname("jpcoar", "holdingAgentName")
             )
             holding_agent_name.text = d_name["holding_agent_name"]
             if d_name.get("lang") is not None:
@@ -636,7 +637,7 @@ def generate(entry, base_url):
     # 42 データセットシリーズ
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/42
     if entry.get("dataset_series"):
-        dataset_series = ET.SubElement(root, ET.QName(ns["jpcoar"], "datasetSeries"))
+        dataset_series = ET.SubElement(root, qname("jpcoar", "datasetSeries"))
         dataset_series.text = str(entry["dataset_series"])
 
     # 43 ファイル情報
@@ -656,7 +657,7 @@ def generate(entry, base_url):
 def add_creator(entry, root):
     """作成者をメタデータに追加する"""
     for creator in entry["creator"]:
-        elem_creator = ET.SubElement(root, ET.QName(ns["jpcoar"], "creator"))
+        elem_creator = ET.SubElement(root, qname("jpcoar", "creator"))
         # 作成者種別が空の場合はcreatorType属性を出力しない
         if creator.get("creator_type"):
             elem_creator.set("creatorType", creator["creator_type"])
@@ -666,7 +667,7 @@ def add_creator(entry, root):
             for name_identifier in creator["name_identifier"]:
                 elem_name_identifier = ET.SubElement(
                     elem_creator,
-                    ET.QName(ns["jpcoar"], "nameIdentifier"),
+                    qname("jpcoar", "nameIdentifier"),
                     {
                         "nameIdentifierScheme": name_identifier["identifier_scheme"],
                         "nameIdentifierURI": name_identifier["identifier"],
@@ -679,7 +680,7 @@ def add_creator(entry, root):
         if creator.get("creator_name"):
             for creator_name in creator["creator_name"]:
                 elem_creator_name = ET.SubElement(
-                    elem_creator, ET.QName(ns["jpcoar"], "creatorName")
+                    elem_creator, qname("jpcoar", "creatorName")
                 )
                 elem_creator_name.text = creator_name["name"]
                 if creator_name.get("lang") is not None:
@@ -692,7 +693,7 @@ def add_creator(entry, root):
         if creator.get("family_name"):
             for family_name in creator["family_name"]:
                 elem_family_name = ET.SubElement(
-                    elem_creator, ET.QName(ns["jpcoar"], "familyName")
+                    elem_creator, qname("jpcoar", "familyName")
                 )
                 elem_family_name.text = family_name["name"]
                 if family_name.get("lang") is not None:
@@ -703,7 +704,7 @@ def add_creator(entry, root):
         if creator.get("given_name"):
             for given_name in creator["given_name"]:
                 elem_given_name = ET.SubElement(
-                    elem_creator, ET.QName(ns["jpcoar"], "givenName")
+                    elem_creator, qname("jpcoar", "givenName")
                 )
                 elem_given_name.text = given_name["name"]
                 if given_name.get("lang") is not None:
@@ -714,7 +715,7 @@ def add_creator(entry, root):
         if creator.get("creator_alternative"):
             for creator_alternative in creator["creator_alternative"]:
                 elem_creator_alternative = ET.SubElement(
-                    elem_creator, ET.QName(ns["jpcoar"], "creatorAlternative")
+                    elem_creator, qname("jpcoar", "creatorAlternative")
                 )
                 elem_creator_alternative.text = creator_alternative["name"]
                 if creator_alternative.get("lang") is not None:
@@ -725,13 +726,13 @@ def add_creator(entry, root):
         if creator.get("affiliation"):
             for affiliation in creator["affiliation"]:
                 elem_affiliation = ET.SubElement(
-                    elem_creator, ET.QName(ns["jpcoar"], "affiliation")
+                    elem_creator, qname("jpcoar", "affiliation")
                 )
                 if affiliation.get("name_identifier"):
                     for affiliation_identifier in affiliation["name_identifier"]:
                         elem_affiliation_identifier = ET.SubElement(
                             elem_affiliation,
-                            ET.QName(ns["jpcoar"], "nameIdentifier"),
+                            qname("jpcoar", "nameIdentifier"),
                             {
                                 "nameIdentifierScheme": affiliation_identifier[
                                     "identifier_scheme"
@@ -746,7 +747,7 @@ def add_creator(entry, root):
                         ]
                 for affiliation_name in affiliation["affiliation_name"]:
                     elem_affiliation_name = ET.SubElement(
-                        elem_affiliation, ET.QName(ns["jpcoar"], "affiliationName")
+                        elem_affiliation, qname("jpcoar", "affiliationName")
                     )
                     elem_affiliation_name.text = affiliation_name["name"]
                     if affiliation_name.get("lang") is not None:
@@ -756,7 +757,7 @@ def add_creator(entry, root):
 def add_contributor(entry, root):
     """寄与者をメタデータに追加する"""
     for contributor in entry["contributor"]:
-        elem_contributor = ET.SubElement(root, ET.QName(ns["jpcoar"], "contributor"))
+        elem_contributor = ET.SubElement(root, qname("jpcoar", "contributor"))
         if contributor.get("contributor_type") is not None:
             elem_contributor.set("contributorType", contributor["contributor_type"])
 
@@ -766,7 +767,7 @@ def add_contributor(entry, root):
             for name_identifier in contributor["name_identifier"]:
                 elem_name_identifier = ET.SubElement(
                     elem_contributor,
-                    ET.QName(ns["jpcoar"], "nameIdentifier"),
+                    qname("jpcoar", "nameIdentifier"),
                     {
                         "nameIdentifierScheme": name_identifier["identifier_scheme"],
                         "nameIdentifierURI": name_identifier["identifier"],
@@ -779,7 +780,7 @@ def add_contributor(entry, root):
         if contributor.get("contributor_name"):
             for contributor_name in contributor["contributor_name"]:
                 elem_contributor_name = ET.SubElement(
-                    elem_contributor, ET.QName(ns["jpcoar"], "contributorName")
+                    elem_contributor, qname("jpcoar", "contributorName")
                 )
                 elem_contributor_name.text = contributor_name["name"]
                 if contributor_name.get("lang") is not None:
@@ -792,7 +793,7 @@ def add_contributor(entry, root):
         if contributor.get("family_name"):
             for family_name in contributor["family_name"]:
                 elem_family_name = ET.SubElement(
-                    elem_contributor, ET.QName(ns["jpcoar"], "familyName")
+                    elem_contributor, qname("jpcoar", "familyName")
                 )
                 elem_family_name.text = family_name["name"]
                 if family_name.get("lang") is not None:
@@ -803,7 +804,7 @@ def add_contributor(entry, root):
         if contributor.get("given_name"):
             for given_name in contributor["given_name"]:
                 elem_given_name = ET.SubElement(
-                    elem_contributor, ET.QName(ns["jpcoar"], "givenName")
+                    elem_contributor, qname("jpcoar", "givenName")
                 )
                 elem_given_name.text = given_name["name"]
                 if given_name.get("lang") is not None:
@@ -814,7 +815,7 @@ def add_contributor(entry, root):
         if contributor.get("contributor_alternative"):
             for contributor_alternative in contributor["contributor_alternative"]:
                 elem_contributor_alternative = ET.SubElement(
-                    elem_contributor, ET.QName(ns["jpcoar"], "contributorAlternative")
+                    elem_contributor, qname("jpcoar", "contributorAlternative")
                 )
                 elem_contributor_alternative.text = contributor_alternative["name"]
                 if contributor_alternative.get("lang") is not None:
@@ -827,12 +828,12 @@ def add_contributor(entry, root):
         if contributor.get("affiliation"):
             for affiliation in contributor["affiliation"]:
                 elem_affiliation = ET.SubElement(
-                    elem_contributor, ET.QName(ns["jpcoar"], "affiliation")
+                    elem_contributor, qname("jpcoar", "affiliation")
                 )
                 for affiliation_identifier in affiliation["name_identifier"]:
                     elem_affiliation_identifier = ET.SubElement(
                         elem_affiliation,
-                        ET.QName(ns["jpcoar"], "nameIdentifier"),
+                        qname("jpcoar", "nameIdentifier"),
                         {
                             "nameIdentifierScheme": affiliation_identifier[
                                 "identifier_scheme"
@@ -843,7 +844,7 @@ def add_contributor(entry, root):
                 elem_affiliation_identifier.text = affiliation_identifier["identifier"]
                 for affiliation_name in affiliation["affiliation_name"]:
                     elem_affiliation_name = ET.SubElement(
-                        elem_affiliation, ET.QName(ns["jpcoar"], "affiliationName")
+                        elem_affiliation, qname("jpcoar", "affiliationName")
                     )
                     elem_affiliation_name.text = affiliation_name["name"]
                     if affiliation_name.get("lang") is not None:
@@ -857,12 +858,12 @@ def add_jpcoar_publisher(entry, root):
     記述されていない項目は出力しない
     """
     for d in entry["jpcoar_publisher"]:
-        jpcoar_publisher = ET.SubElement(root, ET.QName(ns["jpcoar"], "publisher"))
+        jpcoar_publisher = ET.SubElement(root, qname("jpcoar", "publisher"))
         # 出版者名
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.1
         for d_name in d.get("publisher_name") or []:
             jpcoar_publisher_name = ET.SubElement(
-                jpcoar_publisher, ET.QName(ns["jpcoar"], "publisherName")
+                jpcoar_publisher, qname("jpcoar", "publisherName")
             )
             jpcoar_publisher_name.text = d_name["publisher_name"]
             if d_name.get("lang") is not None:
@@ -872,7 +873,7 @@ def add_jpcoar_publisher(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.2
         for d_description in d.get("publisher_description") or []:
             jpcoar_publisher_description = ET.SubElement(
-                jpcoar_publisher, ET.QName(ns["jpcoar"], "publisherDescription")
+                jpcoar_publisher, qname("jpcoar", "publisherDescription")
             )
             jpcoar_publisher_description.text = d_description["publisher_description"]
             if d_description.get("lang") is not None:
@@ -882,7 +883,7 @@ def add_jpcoar_publisher(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.3
         for d_location in d.get("location") or []:
             jpcoar_publisher_location = ET.SubElement(
-                jpcoar_publisher, ET.QName(ns["dcndl"], "location")
+                jpcoar_publisher, qname("dcndl", "location")
             )
             jpcoar_publisher_location.text = d_location["location"]
             if d_location.get("lang") is not None:
@@ -892,7 +893,7 @@ def add_jpcoar_publisher(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11-.4
         for d_place in d.get("publication_place") or []:
             jpcoar_publisher_place = ET.SubElement(
-                jpcoar_publisher, ET.QName(ns["dcndl"], "publicationPlace")
+                jpcoar_publisher, qname("dcndl", "publicationPlace")
             )
             jpcoar_publisher_place.text = d_place["publication_place"]
             # if d_place.get("lang") is not None:
@@ -902,7 +903,7 @@ def add_jpcoar_publisher(entry, root):
 def add_identifier(entry, root, base_url):
     """識別子をメタデータに追加する"""
     elem_identifier = ET.SubElement(
-        root, ET.QName(ns["jpcoar"], "identifier"), {"identifierType": "URI"}
+        root, qname("jpcoar", "identifier"), {"identifierType": "URI"}
     )
     elem_identifier.text = urljoin(base_url, f"{entry['id']}/ro-crate-preview.html")
 
@@ -912,7 +913,7 @@ def add_identifier(entry, root, base_url):
             try:
                 elem_identifier = ET.SubElement(
                     root,
-                    ET.QName(ns["jpcoar"], "identifier"),
+                    qname("jpcoar", "identifier"),
                     {"identifierType": jpcoar_identifier_type(identifier)},
                 )
                 elem_identifier.text = identifier
@@ -922,21 +923,21 @@ def add_identifier(entry, root, base_url):
 
 def add_geo_location(entry, root):
     for d in entry["geo_location"]:
-        geo_location = ET.SubElement(root, ET.QName(ns["datacite"], "geoLocation"))
+        geo_location = ET.SubElement(root, qname("datacite", "geoLocation"))
         # 位置情報（点）
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/22-.1
         if d.get("geo_location_point"):
             geo_location_point = ET.SubElement(
-                geo_location, ET.QName(ns["datacite"], "geoLocationPoint")
+                geo_location, qname("datacite", "geoLocationPoint")
             )
             geo_location_point_longitude = ET.SubElement(
-                geo_location_point, ET.QName(ns["datacite"], "pointLongitude")
+                geo_location_point, qname("datacite", "pointLongitude")
             )
             geo_location_point_longitude.text = str(
                 d["geo_location_point"]["point_longitude"]
             )
             geo_location_point_latitude = ET.SubElement(
-                geo_location_point, ET.QName(ns["datacite"], "pointLatitude")
+                geo_location_point, qname("datacite", "pointLatitude")
             )
             geo_location_point_latitude.text = str(
                 d["geo_location_point"]["point_latitude"]
@@ -946,32 +947,32 @@ def add_geo_location(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/22-.2
         if d.get("geo_location_box"):
             geo_location_box = ET.SubElement(
-                geo_location, ET.QName(ns["datacite"], "geoLocationBox")
+                geo_location, qname("datacite", "geoLocationBox")
             )
             if d["geo_location_box"].get("west_bound_longitude") is not None:
                 west_bound_longitude = ET.SubElement(
-                    geo_location_box, ET.QName(ns["datacite"], "westBoundLongitude")
+                    geo_location_box, qname("datacite", "westBoundLongitude")
                 )
                 west_bound_longitude.text = str(
                     d["geo_location_box"]["west_bound_longitude"]
                 )
             if d["geo_location_box"].get("east_bound_longitude") is not None:
                 east_bound_longitude = ET.SubElement(
-                    geo_location_box, ET.QName(ns["datacite"], "eastBoundLongitude")
+                    geo_location_box, qname("datacite", "eastBoundLongitude")
                 )
                 east_bound_longitude.text = str(
                     d["geo_location_box"]["east_bound_longitude"]
                 )
             if d["geo_location_box"].get("south_bound_latitude") is not None:
                 south_bound_latitude = ET.SubElement(
-                    geo_location_box, ET.QName(ns["datacite"], "southBoundLatitude")
+                    geo_location_box, qname("datacite", "southBoundLatitude")
                 )
                 south_bound_latitude.text = str(
                     d["geo_location_box"]["south_bound_latitude"]
                 )
             if d["geo_location_box"].get("north_bound_latitude") is not None:
                 north_bound_latitude = ET.SubElement(
-                    geo_location_box, ET.QName(ns["datacite"], "northBoundLatitude")
+                    geo_location_box, qname("datacite", "northBoundLatitude")
                 )
                 north_bound_latitude.text = str(
                     d["geo_location_box"]["north_bound_latitude"]
@@ -982,7 +983,7 @@ def add_geo_location(entry, root):
         if d.get("geo_location_place"):
             for d_place in d["geo_location_place"]:
                 geo_location_place = ET.SubElement(
-                    geo_location, ET.QName(ns["datacite"], "geoLocationPlace")
+                    geo_location, qname("datacite", "geoLocationPlace")
                 )
                 geo_location_place.text = d_place
 
@@ -991,7 +992,7 @@ def add_funding_reference(entry, root):
     """助成情報をメタデータに追加する"""
     for funding_reference in entry["funding_reference"]:
         elem_funding_reference = ET.SubElement(
-            root, ET.QName(ns["jpcoar"], "fundingReference")
+            root, qname("jpcoar", "fundingReference")
         )
 
         # 助成機関識別子
@@ -999,7 +1000,7 @@ def add_funding_reference(entry, root):
         if funding_reference.get("funder_identifier"):
             elem_funder_identifier = ET.SubElement(
                 elem_funding_reference,
-                ET.QName(ns["jpcoar"], "funderIdentifier"),
+                qname("jpcoar", "funderIdentifier"),
                 {
                     "funderIdentifierType": funding_reference["funder_identifier"][
                         "funder_identifier_type"
@@ -1014,7 +1015,7 @@ def add_funding_reference(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/23-.2
         for funder_name in funding_reference["funder_name"]:
             elem_funder_name = ET.SubElement(
-                elem_funding_reference, ET.QName(ns["jpcoar"], "funderName")
+                elem_funding_reference, qname("jpcoar", "funderName")
             )
             elem_funder_name.text = funder_name["funder_name"]
             if funder_name.get("lang") is not None:
@@ -1025,7 +1026,7 @@ def add_funding_reference(entry, root):
         if funding_reference.get("funding_stream_identifier"):
             funding_stream_identifier = ET.SubElement(
                 elem_funding_reference,
-                ET.QName(ns["jpcoar"], "fundingStreamIdentifier"),
+                qname("jpcoar", "fundingStreamIdentifier"),
             )
             if funding_reference["funding_stream_identifier"].get(
                 "funding_stream_identifier"
@@ -1057,7 +1058,7 @@ def add_funding_reference(entry, root):
         if funding_reference.get("funding_stream"):
             for funding_stream in funding_reference["funding_stream"]:
                 elem_funding_stream = ET.SubElement(
-                    elem_funding_reference, ET.QName(ns["jpcoar"], "fundingStream")
+                    elem_funding_reference, qname("jpcoar", "fundingStream")
                 )
                 elem_funding_stream.text = funding_stream["funding_stream"]
                 if funding_stream.get("lang") is not None:
@@ -1067,7 +1068,7 @@ def add_funding_reference(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/23-.5
         if funding_reference.get("award_number"):
             elem_award_number = ET.SubElement(
-                elem_funding_reference, ET.QName(ns["jpcoar"], "awardNumber")
+                elem_funding_reference, qname("jpcoar", "awardNumber")
             )
             elem_award_number.text = funding_reference["award_number"]["award_number"]
             if funding_reference["award_number"].get("award_number_type"):
@@ -1085,7 +1086,7 @@ def add_funding_reference(entry, root):
         if funding_reference.get("award_title"):
             for award_title in funding_reference["award_title"]:
                 elem_award_title = ET.SubElement(
-                    elem_funding_reference, ET.QName(ns["jpcoar"], "awardTitle")
+                    elem_funding_reference, qname("jpcoar", "awardTitle")
                 )
                 elem_award_title.text = award_title["award_title"]
                 if award_title.get("lang") is not None:
@@ -1093,13 +1094,11 @@ def add_funding_reference(entry, root):
 
 
 def add_conference(entry, root):
-    conference = ET.SubElement(root, ET.QName(ns["jpcoar"], "conference"))
+    conference = ET.SubElement(root, qname("jpcoar", "conference"))
     for d in entry["conference"]:
         # 会議名
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35-.1
-        conference_name = ET.SubElement(
-            conference, ET.QName(ns["jpcoar"], "conferenceName")
-        )
+        conference_name = ET.SubElement(conference, qname("jpcoar", "conferenceName"))
         for d_name in d["conference_name"]:
             conference_name.text = d_name["conference_name"]
             if d_name.get("lang") is not None:
@@ -1109,7 +1108,7 @@ def add_conference(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35-.2
         if d.get("conference_sequence"):
             conference_sequence = ET.SubElement(
-                conference, ET.QName(ns["jpcoar"], "conferenceSequence")
+                conference, qname("jpcoar", "conferenceSequence")
             )
             conference_sequence.text = str(d["conference_sequence"])
 
@@ -1118,7 +1117,7 @@ def add_conference(entry, root):
         if d.get("conference_sponsor"):
             for d_sponsor in d["conference_sponsor"]:
                 conference_sponsor = ET.SubElement(
-                    conference, ET.QName(ns["jpcoar"], "conferenceSponsor")
+                    conference, qname("jpcoar", "conferenceSponsor")
                 )
                 conference_sponsor.text = d_sponsor["conference_sponsor"]
                 if d_sponsor.get("lang") is not None:
@@ -1128,7 +1127,7 @@ def add_conference(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35-.4
         if d.get("conference_date"):
             conference_date = ET.SubElement(
-                conference, ET.QName(ns["jpcoar"], "conferenceDate")
+                conference, qname("jpcoar", "conferenceDate")
             )
             if d["conference_date"].get("conference_date") is not None:
                 conference_date.text = str(d["conference_date"]["conference_date"])
@@ -1156,7 +1155,7 @@ def add_conference(entry, root):
         if d.get("conference_venue"):
             for d_venue in d["conference_venue"]:
                 conference_venue = ET.SubElement(
-                    conference, ET.QName(ns["jpcoar"], "conferenceVenue")
+                    conference, qname("jpcoar", "conferenceVenue")
                 )
                 conference_venue.text = d_venue["conference_venue"]
                 if d_venue.get("lang") is not None:
@@ -1167,7 +1166,7 @@ def add_conference(entry, root):
         if d.get("conference_place"):
             for d_place in d["conference_place"]:
                 conference_place = ET.SubElement(
-                    conference, ET.QName(ns["jpcoar"], "conferencePlace")
+                    conference, qname("jpcoar", "conferencePlace")
                 )
                 conference_place.text = d_place["conference_place"]
                 if d_place.get("lang") is not None:
@@ -1177,7 +1176,7 @@ def add_conference(entry, root):
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35-.7
         if d.get("conference_country"):
             conference_country = ET.SubElement(
-                conference, ET.QName(ns["jpcoar"], "conferenceCountry")
+                conference, qname("jpcoar", "conferenceCountry")
             )
             conference_country.text = d["conference_country"]["conference_country"]
             if d["conference_country"].get("lang") is not None:
@@ -1188,12 +1187,12 @@ def add_file(entry, root):
     """ファイルの情報をメタデータに追加する"""
     if entry.get("file"):
         for file in entry["file"]:
-            elem_file = ET.SubElement(root, ET.QName(ns["jpcoar"], "file"))
+            elem_file = ET.SubElement(root, qname("jpcoar", "file"))
 
             # 本文URL
             # https://schema.irdb.nii.ac.jp/ja/schema/2.0/43-.1
             if file.get("uri"):
-                elem_file_uri = ET.SubElement(elem_file, ET.QName(ns["jpcoar"], "URI"))
+                elem_file_uri = ET.SubElement(elem_file, qname("jpcoar", "URI"))
                 if file.get("object_type"):
                     elem_file_uri.set("objectType", file["object_type"])
                 if file.get("label"):
@@ -1204,7 +1203,7 @@ def add_file(entry, root):
             # https://schema.irdb.nii.ac.jp/ja/schema/2.0/43-.2
             if file.get("mime_type"):
                 elem_file_mime_type = ET.SubElement(
-                    elem_file, ET.QName(ns["jpcoar"], "mimeType")
+                    elem_file, qname("jpcoar", "mimeType")
                 )
                 elem_file_mime_type.text = file["mime_type"]
 
@@ -1213,7 +1212,7 @@ def add_file(entry, root):
             if file.get("extent"):
                 for extent in file["extent"]:
                     elem_file_extent = ET.SubElement(
-                        elem_file, ET.QName(ns["jpcoar"], "extent")
+                        elem_file, qname("jpcoar", "extent")
                     )
                     elem_file_extent.text = extent
 
@@ -1221,9 +1220,7 @@ def add_file(entry, root):
             # https://schema.irdb.nii.ac.jp/ja/schema/2.0/43-.4
             if file.get("date"):
                 for date in file["date"]:
-                    elem_file_date = ET.SubElement(
-                        elem_file, ET.QName(ns["datacite"], "date")
-                    )
+                    elem_file_date = ET.SubElement(elem_file, qname("datacite", "date"))
                     if date.get("date_type"):
                         elem_file_date.set("dateType", date["date_type"])
                     elem_file_date.text = str(date["date"])
@@ -1232,7 +1229,7 @@ def add_file(entry, root):
             # https://schema.irdb.nii.ac.jp/ja/schema/2.0/43-.5
             if file.get("version"):
                 elem_file_version = ET.SubElement(
-                    elem_file, ET.QName(ns["datacite"], "version")
+                    elem_file, qname("datacite", "version")
                 )
                 elem_file_version.text = file["version"]
 
@@ -1244,10 +1241,10 @@ def add_directory_file(data_dir, entry, root, base_url):
         if filename == "jpcoar20.yaml":
             continue
 
-        elem_file = ET.SubElement(root, ET.QName(ns["jpcoar"], "file"))
+        elem_file = ET.SubElement(root, qname("jpcoar", "file"))
         elem_file_uri = ET.SubElement(
             elem_file,
-            ET.QName(ns["jpcoar"], "URI"),
+            qname("jpcoar", "URI"),
             {
                 # "objectType": file["object_type"],
                 "label": filename
@@ -1255,21 +1252,21 @@ def add_directory_file(data_dir, entry, root, base_url):
         )
         elem_file_uri.text = urljoin(base_url, f"{entry['id']}/{DATA_DIR}/{filename}")
 
-        elem_mime_type = ET.SubElement(elem_file, ET.QName(ns["jpcoar"], "mimeType"))
-        elem_file_extent = ET.SubElement(elem_file, ET.QName(ns["jpcoar"], "extent"))
+        elem_mime_type = ET.SubElement(elem_file, qname("jpcoar", "mimeType"))
+        elem_file_extent = ET.SubElement(elem_file, qname("jpcoar", "extent"))
         elem_file_extent.text = str(os.path.getsize(file))
         # for extent in file["extent"]:
-        # elem_file_extent = ET.SubElement(elem_file, ET.QName(ns["jpcoar"], "extent"))
+        # elem_file_extent = ET.SubElement(elem_file, qname("jpcoar", "extent"))
         # elem_file_extent.text = extent
 
         # for date in file["date"]:
-        # elem_file_date = ET.SubElement(elem_file, ET.QName(ns["datacite"], "date"), {"dateType": date["date_type"]})
+        # elem_file_date = ET.SubElement(elem_file, qname("datacite", "date"), {"dateType": date["date_type"]})
         # elem_file_date.text = str(date["date"])
         elem_mime_type.text = mimetypes.guess_type(file)[0]
 
 
 def add_catalog(entry, root):
-    catalog = ET.SubElement(root, ET.QName(ns["jpcoar"], "catalog"))
+    catalog = ET.SubElement(root, qname("jpcoar", "catalog"))
 
     # 提供機関
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44-.1
@@ -1284,7 +1281,7 @@ def add_catalog(entry, root):
             try:
                 elem_identifier = ET.SubElement(
                     catalog,
-                    ET.QName(ns["jpcoar"], "identifier"),
+                    qname("jpcoar", "identifier"),
                     {"identifierType": jpcoar_identifier_type(d)},
                 )
                 elem_identifier.text = d
@@ -1295,7 +1292,7 @@ def add_catalog(entry, root):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44-.3
     if entry["catalog"].get("title"):
         for d in entry["catalog"]["title"]:
-            title = ET.SubElement(catalog, ET.QName(ns["dc"], "title"))
+            title = ET.SubElement(catalog, qname("dc", "title"))
             title.text = d["title"]
             if d.get("lang") is not None:
                 title.set("xml:lang", d["lang"])
@@ -1304,9 +1301,7 @@ def add_catalog(entry, root):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44-.4
     if entry["catalog"].get("description"):
         for d in entry["catalog"]["description"]:
-            description = ET.SubElement(
-                catalog, ET.QName(ns["datacite"], "description")
-            )
+            description = ET.SubElement(catalog, qname("datacite", "description"))
             description.set("descriptionType", d["description_type"])
             description.text = d["description"]
             if d.get("lang") is not None:
@@ -1316,7 +1311,7 @@ def add_catalog(entry, root):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44-.5
     if entry["catalog"].get("subject"):
         for d in entry["catalog"]["subject"]:
-            subject = ET.SubElement(catalog, ET.QName(ns["jpcoar"], "subject"))
+            subject = ET.SubElement(catalog, qname("jpcoar", "subject"))
             subject.text = d["subject"]
             if d.get("subject_scheme"):
                 subject.set("subjectScheme", d["subject_scheme"])
@@ -1329,7 +1324,7 @@ def add_catalog(entry, root):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44-.6
     if entry["catalog"].get("license"):
         for d in entry["catalog"]["license"]:
-            license = ET.SubElement(catalog, ET.QName(ns["jpcoar"], "license"))
+            license = ET.SubElement(catalog, qname("jpcoar", "license"))
             license.text = d["license"]
             license.set("licenseType", d["license_type"])
             if d.get("license_uri") is not None:
@@ -1341,7 +1336,7 @@ def add_catalog(entry, root):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44-.7
     if entry["catalog"].get("rights"):
         for d in entry["catalog"]["rights"]:
-            rights = ET.SubElement(catalog, ET.QName(ns["dc"], "rights"))
+            rights = ET.SubElement(catalog, qname("dc", "rights"))
             rights.text = d["rights"]
             if d.get("rights_uri") is not None:
                 rights.set("rdf:resource", d["rights_uri"])
@@ -1351,16 +1346,14 @@ def add_catalog(entry, root):
     # アクセス権
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44-.8
     if entry["catalog"].get("access_rights"):
-        catalog_access_rights = ET.SubElement(
-            catalog, ET.QName(ns["dcterms"], "accessRights")
-        )
+        catalog_access_rights = ET.SubElement(catalog, qname("dcterms", "accessRights"))
         catalog_access_rights.text = entry["catalog"]["access_rights"]
 
     # 代表画像
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44-.9
     if entry["catalog"].get("file"):
-        catalog_file = ET.SubElement(catalog, ET.QName(ns["jpcoar"], "file"))
-        catalog_file_uri = ET.SubElement(catalog_file, ET.QName(ns["jpcoar"], "URI"))
+        catalog_file = ET.SubElement(catalog, qname("jpcoar", "file"))
+        catalog_file_uri = ET.SubElement(catalog_file, qname("jpcoar", "URI"))
         if entry["catalog"]["file"].get("object_type"):
             catalog_file_uri.set("objectType", entry["catalog"]["file"]["object_type"])
         if entry["catalog"]["file"].get("uri"):
