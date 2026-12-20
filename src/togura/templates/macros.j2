@@ -162,3 +162,89 @@
     });
   </script>
 {% endmacro %}
+
+{# Google Scholar向けのHighwire Pressタグ #}
+{# https://scholar.google.com/intl/ja/scholar/inclusion.html#indexing #}
+{% macro highwire_meta(name, content) -%}
+  {% if content is not none and content|string|trim %}
+    <meta name="{{ name }}" content="{{ content|string|trim|e }}">
+  {% endif %}
+{%- endmacro %}
+
+{% macro highwire_press_tags(entry, base_url, files=[]) %}
+  {{ highwire_meta("citation_title", entry.title[0].title) }}
+  {% for creator in entry.creator or [] %}
+    {% if creator.creator_name %}
+      {{ highwire_meta("citation_author", creator.creator_name[0].name) }}
+    {% endif %}
+  {% endfor %}
+
+  {# 出版日（なければ学位授与年月日）。Google Scholarの推奨にあわせて「年/月/日」の形式にする #}
+  {% set issued = (entry.date or [])|selectattr("date_type", "equalto", "Issued")|map(attribute="date")|first %}
+  {% set publication_date = issued if issued is defined and issued else entry.date_granted %}
+  {% if publication_date %}
+    {{ highwire_meta("citation_publication_date", publication_date|string|replace("-", "/")) }}
+  {% endif %}
+
+  {% if entry.source_title %}
+    {{ highwire_meta("citation_journal_title", entry.source_title[0].source_title) }}
+  {% endif %}
+  {% for source_identifier in entry.source_identifier or [] %}
+    {% if source_identifier.identifier_type in ["PISSN", "EISSN", "ISSN"] %}
+      {{ highwire_meta("citation_issn", source_identifier.identifier) }}
+    {% elif source_identifier.identifier_type == "ISBN" %}
+      {{ highwire_meta("citation_isbn", source_identifier.identifier) }}
+    {% endif %}
+  {% endfor %}
+  {{ highwire_meta("citation_volume", entry.volume) }}
+  {{ highwire_meta("citation_issue", entry.issue) }}
+  {{ highwire_meta("citation_firstpage", entry.page_start) }}
+  {{ highwire_meta("citation_lastpage", entry.page_end) }}
+
+  {% for publisher in entry.publisher or [] %}
+    {{ highwire_meta("citation_publisher", publisher.publisher) }}
+  {% endfor %}
+  {% if entry.type in ["doctoral thesis", "master thesis"] %}
+    {% for degree_grantor in entry.degree_grantor or [] %}
+      {% if degree_grantor.degree_grantor_name %}
+        {{ highwire_meta("citation_dissertation_institution", degree_grantor.degree_grantor_name[0].name) }}
+      {% endif %}
+    {% endfor %}
+  {% endif %}
+  {% if entry.type == "technical report" %}
+    {% for publisher in entry.publisher or [] %}
+      {{ highwire_meta("citation_technical_report_institution", publisher.publisher) }}
+    {% endfor %}
+  {% endif %}
+  {% for conference in entry.conference or [] %}
+    {% if conference.conference_name %}
+      {{ highwire_meta("citation_conference_title", conference.conference_name[0].conference_name) }}
+    {% endif %}
+  {% endfor %}
+
+  {% if entry.identifier_registration and entry.identifier_registration.identifier %}
+    {{ highwire_meta("citation_doi", entry.identifier_registration.identifier) }}
+  {% endif %}
+  {% for language in entry.language or [] %}
+    {{ highwire_meta("citation_language", language) }}
+  {% endfor %}
+  {% set keywords = (entry.subject or [])|map(attribute="subject")|select|list %}
+  {% if keywords %}
+    {{ highwire_meta("citation_keywords", keywords|join("; ")) }}
+  {% endif %}
+  {{ highwire_meta("citation_abstract_html_url", base_url ~ "/" ~ entry.id ~ "/ro-crate-preview.html") }}
+
+  {# 本文のPDF。Google Scholarは誰でも読めるPDFのみを対象とするため、オープンアクセスの資料の本文に限る #}
+  {% if (entry.access_rights or "open access") == "open access" %}
+    {% for file in files or [] %}
+      {% if file.lower().endswith(".pdf") %}
+        {{ highwire_meta("citation_pdf_url", base_url ~ "/" ~ entry.id ~ "/data/" ~ file) }}
+      {% endif %}
+    {% endfor %}
+    {% for file in entry.file or [] %}
+      {% if file.uri and file.mime_type == "application/pdf" and (file.object_type or "fulltext") == "fulltext" %}
+        {{ highwire_meta("citation_pdf_url", file.uri) }}
+      {% endif %}
+    {% endfor %}
+  {% endif %}
+{% endmacro %}

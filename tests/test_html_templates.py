@@ -178,6 +178,76 @@ def test_show_renders_sample(env, sample):
     assert f"最終更新日: {NOW}" in doc.text()
 
 
+def highwire_tags(doc):
+    """Google Scholar向けのHighwire Pressタグを、(name, content) の組の一覧で返す"""
+    return [
+        (meta.attrs["name"], meta.attrs["content"])
+        for meta in doc.iter("meta")
+        if meta.attrs.get("name", "").startswith("citation_")
+    ]
+
+
+def test_show_highwire_press_tags_journal_article(env):
+    entry = load_sample(PACKAGE_DIR / "samples" / "01_departmental_bulletin_paper_oa")
+    doc = render_show(env, entry, files=["fulltext.pdf", "data.csv"])
+    tags = highwire_tags(doc)
+
+    # metaタグはhead要素の中に出力される
+    head = next(doc.iter("head"))
+    assert len(
+        [m for m in head.iter("meta") if "citation_" in m.attrs.get("name", "")]
+    ) == len(tags)
+
+    assert ("citation_title", "情報爆発時代の研究基盤構想") in tags
+    assert ("citation_author", "安達, 淳") in tags
+    assert ("citation_publication_date", "2015/10/01") in tags
+    assert ("citation_journal_title", "東京大学大学院情報学環紀要 情報学研究") in tags
+    assert ("citation_issn", "1880-697X") in tags
+    assert ("citation_volume", "12") in tags
+    assert ("citation_issue", "3") in tags
+    assert ("citation_firstpage", "34") in tags
+    assert ("citation_lastpage", "57") in tags
+    assert ("citation_doi", "10.15017/64495") in tags
+    assert ("citation_keywords", "情報爆発; データマイニング") in tags
+    assert (
+        "citation_abstract_html_url",
+        f"{BASE_URL}/01/ro-crate-preview.html",
+    ) in tags
+    # PDFのみを本文として出力する
+    pdf_urls = [content for name, content in tags if name == "citation_pdf_url"]
+    assert pdf_urls == [
+        f"{BASE_URL}/01/data/fulltext.pdf",
+        "http://repository.dl.itc.u-tokyo.ac.jp/files/64495/JIS_12_3_34-57.pdf",
+    ]
+
+
+def test_show_highwire_press_tags_thesis(env):
+    entry = load_sample(PACKAGE_DIR / "samples" / "05_doctoral_thesis_oa")
+    tags = highwire_tags(render_show(env, entry))
+    assert ("citation_publication_date", "2017/03/25") in tags
+    assert ("citation_dissertation_institution", "東京大学") in tags
+    # 要旨などのPDFは本文として出力しない
+    assert [content for name, content in tags if name == "citation_pdf_url"] == [
+        "http://repository.dl.itc.u-tokyo.ac.jp/files/64495/fulltext.pdf"
+    ]
+
+
+def test_show_highwire_press_tags_omit_pdf_unless_open_access(env):
+    entry = load_sample(PACKAGE_DIR / "samples" / "02_journal_article_embargoed")
+    tags = highwire_tags(render_show(env, entry, files=["fulltext.pdf"]))
+    assert "citation_title" in dict(tags)
+    assert "citation_pdf_url" not in dict(tags)
+
+
+def test_show_highwire_press_tags_minimal_and_escaped(env):
+    entry = minimal_entry(title=[{"lang": "en", "title": 'A "quoted" & title'}])
+    doc = render_show(env, entry)
+    assert highwire_tags(doc) == [
+        ("citation_title", 'A "quoted" & title'),
+        ("citation_abstract_html_url", f"{BASE_URL}/99/ro-crate-preview.html"),
+    ]
+
+
 def test_show_relative_links(env):
     doc = render_show(env, minimal_entry())
     hrefs = [a.attrs.get("href") for a in doc.iter("a")]
