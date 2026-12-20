@@ -173,7 +173,7 @@ def setup(
     )
     default_jalc_site_id = config.get("jalc_site_id") or DEFAULT_JALC_SITE_ID
     jalc_site_id = ask(
-        f"JaLCのサイトIDを入力してください（JaLC正会員のみ。初期値: {default_jalc_site_id}）:",
+        f"JaLCのサイトIDを入力してください。JaLCの正会員でない場合は、初期値のままでかまいません（初期値: {default_jalc_site_id}）:",
         default_jalc_site_id,
     )
     current_mirador_url = config.get("mirador_url") or ""

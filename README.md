@@ -207,7 +207,7 @@ Toguraによるリポジトリの構築処理が完了しました。
 
 - 登録一覧のHTMLファイル`index.html`
 - 登録番号のついたフォルダ
-    - 登録した論文ファイル・研究データファイル
+    - `data`: 登録した論文ファイル・研究データファイルを保存するフォルダ
     - `ro-crate-preview.html`: メタデータを表示するためのHTMLファイル。[RO-Crate](https://www.researchobject.org/ro-crate/)の規格に則ったファイル名になっています
     - `ro-crate-metadata.json`: RO-CrateのメタデータJSONファイル
     - `jpcoar20.xml`: JPCOARスキーマのXMLファイル

@@ -166,7 +166,7 @@ def test_show_renders_sample(env, sample):
 
     # 作業ディレクトリのファイルへのリンク
     hrefs = [a.attrs.get("href") for a in doc.iter("a")]
-    assert "./fulltext.pdf" in hrefs
+    assert "./data/fulltext.pdf" in hrefs
 
     # JaLC XMLへのリンクはDOIを登録しているときだけ表示される
     assert ("jalc.xml" in hrefs) == bool(entry.get("identifier_registration"))
@@ -411,9 +411,9 @@ def test_show_file_information(env):
     assert "バージョン 1.0" in text
     assert [a.attrs["href"] for a in files.iter("a")] == [
         "https://example.jp/files/a.pdf",
-        "./b.csv",
+        "./data/b.csv",
     ]
-    assert f"{BASE_URL}/99/b.csv" in text
+    assert f"{BASE_URL}/99/data/b.csv" in text
 
 
 # 一覧ページ（index.j2・index_page.j2）
@@ -594,7 +594,7 @@ def test_generate(tmp_path, monkeypatch):
 
     show = (output_dir / "00" / "ro-crate-preview.html").read_text(encoding="utf-8")
     doc = parse(show)
-    assert "./fulltext.pdf" in [a.attrs.get("href") for a in doc.iter("a")]
+    assert "./data/fulltext.pdf" in [a.attrs.get("href") for a in doc.iter("a")]
     assert "./jpcoar20.yaml" not in [a.attrs.get("href") for a in doc.iter("a")]
     assert_dl_structure(doc)
 

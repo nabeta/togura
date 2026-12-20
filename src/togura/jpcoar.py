@@ -5,6 +5,9 @@ import os
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin, urlparse
 
+# 公開用のフォルダ（public/<登録番号>）で、資料のファイルを保存するサブフォルダの名前
+DATA_DIR = "data"
+
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.DEBUG)
 
@@ -1250,7 +1253,7 @@ def add_directory_file(data_dir, entry, root, base_url):
                 "label": filename
             },
         )
-        elem_file_uri.text = urljoin(base_url, f"{entry['id']}/{filename}")
+        elem_file_uri.text = urljoin(base_url, f"{entry['id']}/{DATA_DIR}/{filename}")
 
         elem_mime_type = ET.SubElement(elem_file, ET.QName(ns["jpcoar"], "mimeType"))
         elem_file_extent = ET.SubElement(elem_file, ET.QName(ns["jpcoar"], "extent"))

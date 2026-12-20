@@ -38,7 +38,7 @@
         {% endif %}
       {% endfor %}
       {% for file in files %}
-        {% call m.row("URI") %}<a href="./{{ file }}">{{ base_url }}/{{ entry.id }}/{{ file }}</a>{% endcall %}
+        {% call m.row("URI") %}<a href="./data/{{ file }}">{{ base_url }}/{{ entry.id }}/data/{{ file }}</a>{% endcall %}
       {% endfor %}
     </dl>
   {% endcall %}
