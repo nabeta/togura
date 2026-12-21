@@ -49,6 +49,12 @@ def leftover_files(dir_name):
     return sorted(os.listdir(dir_name))
 
 
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    """再試行の待ち時間で、テストが実際に待たないようにする"""
+    monkeypatch.setattr(migrate.time, "sleep", lambda seconds: None)
+
+
 @pytest.fixture
 def get():
     with patch.object(migrate.requests, "get") as get:
@@ -253,7 +259,7 @@ def test_migrate_command_reports_problems(monkeypatch):
             error=False,
         ),
     ]
-    monkeypatch.setattr(migrate, "migrate", lambda *args: problems)
+    monkeypatch.setattr(migrate, "migrate", lambda *args, **kwargs: problems)
     result = CliRunner().invoke(
         app,
         [
@@ -282,7 +288,7 @@ def test_migrate_command_only_skipped_files(monkeypatch):
             error=False,
         )
     ]
-    monkeypatch.setattr(migrate, "migrate", lambda *args: problems)
+    monkeypatch.setattr(migrate, "migrate", lambda *args, **kwargs: problems)
     result = CliRunner().invoke(
         app,
         [
@@ -296,3 +302,173 @@ def test_migrate_command_only_skipped_files(monkeypatch):
     assert result.exit_code == 0, result.output
     assert "restricted.pdf" in result.output
     assert "移行処理が完了しました" in result.output
+
+
+# 再試行
+
+
+class Sleeps(list):
+    """time.sleep の代わりに、待ち時間を記録する"""
+
+    def __call__(self, seconds):
+        self.append(seconds)
+
+
+def ok_response():
+    return FakeResponse([DATA], headers={"Content-Length": str(len(DATA))})
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        requests.exceptions.ConnectionError("接続できません"),
+        FakeResponse([b"%PDF"], headers={"Content-Length": "1000"}),
+        FakeResponse([b"%PDF"], error=requests.exceptions.ChunkedEncodingError("切断")),
+        FakeResponse([], status_code=500),
+        FakeResponse([], status_code=502),
+        FakeResponse([], status_code=503),
+        FakeResponse([], status_code=504),
+        FakeResponse([], status_code=429),
+    ],
+    ids=[
+        "connection",
+        "too_short",
+        "broken",
+        "500",
+        "502",
+        "503",
+        "504",
+        "429",
+    ],
+)
+def test_retry_succeeds_after_temporary_failure(tmp_path, get, failure):
+    get.side_effect = [failure, ok_response()]
+    sleeps = Sleeps()
+    path = migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=sleeps)
+    assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
+    assert path == str(tmp_path / "fulltext.pdf")
+    assert sleeps == [2]
+    assert get.call_count == 2
+    assert leftover_files(tmp_path) == ["fulltext.pdf"]
+
+
+def test_retry_gives_up(tmp_path, get):
+    get.side_effect = [FakeResponse([], status_code=503) for _ in range(4)]
+    sleeps = Sleeps()
+    with pytest.raises(migrate.DownloadError) as excinfo:
+        migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=sleeps)
+    assert str(excinfo.value) == "HTTPのステータスコードが 503 です（4回試行しました）"
+    # 待ち時間は2秒・4秒・8秒と倍にする
+    assert sleeps == [2, 4, 8]
+    assert get.call_count == 4
+    assert leftover_files(tmp_path) == []
+
+
+def test_retry_count(tmp_path, get):
+    get.side_effect = [requests.exceptions.ConnectionError("x") for _ in range(6)]
+    sleeps = Sleeps()
+    with pytest.raises(migrate.DownloadError, match="6回試行しました"):
+        migrate.download_file_with_retry(
+            FILE_URL, str(tmp_path), retries=5, sleep=sleeps
+        )
+    # 待ち時間の上限は60秒
+    assert sleeps == [2, 4, 8, 16, 32]
+
+
+def test_no_retry(tmp_path, get):
+    get.side_effect = [FakeResponse([], status_code=503)]
+    sleeps = Sleeps()
+    with pytest.raises(migrate.DownloadError) as excinfo:
+        migrate.download_file_with_retry(
+            FILE_URL, str(tmp_path), retries=0, sleep=sleeps
+        )
+    assert str(excinfo.value) == "HTTPのステータスコードが 503 です"
+    assert sleeps == []
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "expected"),
+    [("5", 5), ("0", 0), ("3600", 60), ("Wed, 21 Oct 2026 07:28:00 GMT", 2)],
+)
+def test_retry_after_header(tmp_path, get, retry_after, expected):
+    get.side_effect = [
+        FakeResponse([], status_code=503, headers={"Retry-After": retry_after}),
+        ok_response(),
+    ]
+    sleeps = Sleeps()
+    migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=sleeps)
+    assert sleeps == [expected]
+
+
+@pytest.mark.parametrize("status_code", [302, 403, 404])
+def test_no_retry_for_non_temporary_status(tmp_path, get, status_code):
+    get.side_effect = [FakeResponse([], status_code=status_code)]
+    sleeps = Sleeps()
+    with pytest.raises(migrate.DownloadSkipped):
+        migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=sleeps)
+    assert sleeps == []
+    assert get.call_count == 1
+
+
+def test_no_retry_for_unsafe_filename(tmp_path, get):
+    sleeps = Sleeps()
+    with pytest.raises(migrate.DownloadError, match="ファイル名"):
+        migrate.download_file_with_retry(
+            "https://repo.example.jp/files/1/", str(tmp_path), sleep=sleeps
+        )
+    assert sleeps == []
+    get.assert_not_called()
+
+
+def test_retry_keeps_existing_file_on_failure(tmp_path, get):
+    (tmp_path / "fulltext.pdf").write_bytes(b"saved")
+    get.side_effect = [FakeResponse([], status_code=500) for _ in range(4)]
+    with pytest.raises(migrate.DownloadError):
+        migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=Sleeps())
+    assert (tmp_path / "fulltext.pdf").read_bytes() == b"saved"
+
+
+def test_migrate_retries_downloads(tmp_path, monkeypatch, get):
+    url = "https://repo.example.jp/files/1/fulltext.pdf"
+    failed_url = "https://repo.example.jp/files/1/unavailable.pdf"
+    responses = {
+        url: [FakeResponse([], status_code=503), ok_response()],
+        failed_url: [FakeResponse([], status_code=503) for _ in range(3)],
+    }
+    get.side_effect = lambda u, **kwargs: responses[u].pop(0)
+    sleeps = Sleeps()
+    monkeypatch.setattr(migrate.time, "sleep", sleeps)
+    monkeypatch.chdir(tmp_path)
+    with patch.object(migrate, "Scythe") as scythe_cls:
+        scythe_cls.return_value.list_records.return_value = iter(
+            [oai_record_with_files([url, failed_url])]
+        )
+        problems = migrate.migrate(
+            "https://repo.example.jp/oai",
+            "jpcoar_2.0",
+            "2000-01-01",
+            "2100-01-01",
+            "export",
+            False,
+            retries=2,
+        )
+    [entry_dir] = list((tmp_path / "export").iterdir())
+    assert leftover_files(entry_dir) == ["fulltext.pdf", "jpcoar20.yaml"]
+    # 再試行しても503が続いたファイルは、エラーとする
+    assert [(p.url, p.reason, p.error) for p in problems] == [
+        (failed_url, "HTTPのステータスコードが 503 です（3回試行しました）", True)
+    ]
+    assert sleeps == [2, 2, 4]
+
+
+def test_migrate_command_retries_option(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        migrate, "migrate", lambda *args, **kwargs: calls.append(kwargs) or []
+    )
+    args = ["migrate", "--base-url", "https://repo.example.jp/oai", "--export-dir", "x"]
+    assert CliRunner().invoke(app, args).exit_code == 0
+    assert CliRunner().invoke(app, [*args, "--retries", "0"]).exit_code == 0
+    assert calls == [{"retries": 3}, {"retries": 0}]
+    result = CliRunner().invoke(app, [*args, "--retries", "-1"])
+    assert result.exit_code != 0
