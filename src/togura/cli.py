@@ -665,6 +665,65 @@ VALIDATION_ERRORS = (
 )
 
 
+@app.command("verify")
+def verify_command(
+    directory: Annotated[
+        Path | None,
+        typer.Option(
+            "--dir",
+            help="確認するToguraのフォルダ（バックアップのコピーなど）。指定しない場合は実行時のフォルダ",
+        ),
+    ] = None,
+    remote: Annotated[
+        bool,
+        typer.Option(
+            "--remote",
+            help="公開用のフォルダのファイルを、Webサーバ上のファイルと比べます（すべてのファイルをダウンロードします）",
+        ),
+    ] = False,
+    entry: Annotated[
+        list[str] | None,
+        typer.Option("--entry", help="確認する資料の登録番号（複数指定可）"),
+    ] = None,
+):
+    """
+    資料のファイルが破損・変更・削除されていないか確認します。ファイルやチェックサムの記録は変更しません。
+    """
+    root = (directory or Path.cwd()).resolve()
+    if not (root / "config.yaml").is_file():
+        exit_with_error(
+            f"{root} に設定ファイル config.yaml がありません。Toguraのフォルダを指定してください。"
+        )
+    entry_ids = set(entry) if entry else None
+    report = verify.Report()
+
+    try:
+        if remote:
+            base_url = load_config_values(root / "config.yaml").get("base_url") or ""
+            if not base_url:
+                exit_with_error(
+                    "config.yaml に base_url（トップページのURL）が設定されていません。"
+                )
+            typer.echo(f"Webサーバ（{base_url}）上のファイルを確認しています...")
+            verify.check_remote(root, base_url, entry_ids, report)
+        else:
+            verify.check_entry_files(root, entry_ids, report)
+            verify.check_public(root, entry_ids, report)
+    except ValueError as e:
+        exit_with_error(str(e))
+
+    for message in report.warnings:
+        typer.echo(f"警告: {message}", err=True)
+    for message in report.errors:
+        typer.echo(f"エラー: {message}", err=True)
+    typer.echo(
+        f"{report.checked}件のファイルを確認しました。"
+        f"エラー: {len(report.errors)}件、警告: {len(report.warnings)}件"
+    )
+    if report.errors:
+        raise typer.Exit(code=1)
+
+
 def jpcoar_xsd_file() -> Path:
     """JPCOARスキーマのリポジトリからコピーしたJPCOARスキーマ2.0のXSD"""
     return Path.cwd() / "schema" / "jpcoar" / "2.0" / "jpcoar_scm.xsd"
