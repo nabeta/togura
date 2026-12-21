@@ -16,7 +16,17 @@ import xmlschema
 from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
-from togura import fixity, html, iiif, importer, jalc, jpcoar, resourcesync, ro_crate, verify
+from togura import (
+    fixity,
+    html,
+    iiif,
+    importer,
+    jalc,
+    jpcoar,
+    resourcesync,
+    ro_crate,
+    verify,
+)
 from togura.config import Config, write_config
 
 __version__ = metadata.version("togura")

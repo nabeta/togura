@@ -328,8 +328,9 @@ def test_generate_warns_leftover_data_file(project):
     assert result.exit_code == 0, result.output
     assert "警告" not in result.output
 
+    # ファイルの削除は、チェックサムの記録を更新して受け入れる必要がある
     (work / "old.pdf").unlink()
-    result = runner.invoke(app, ["generate"])
+    result = runner.invoke(app, ["generate", "--accept-changes", "1"])
     assert result.exit_code == 0, result.output
     assert (
         "警告: 公開用のフォルダに、work フォルダにないファイル public/1/data/old.pdf があります"
@@ -354,6 +355,8 @@ def test_generate_warns_leftover_entry_dir(project):
     )
     assert "public/1 " not in result.output
     assert (project / "public" / "2").is_dir()
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
