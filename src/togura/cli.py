@@ -507,6 +507,12 @@ def migrate(
     metadata_only: bool = typer.Option(
         False, "--metadata-only", is_flag=True, help="メタデータのみをダウンロードする"
     ),
+    cc_only: bool = typer.Option(
+        False,
+        "--cc-only",
+        is_flag=True,
+        help="クリエイティブ・コモンズ・ライセンスまたはパブリックドメインの資料のみを移行する。それ以外の資料は、メタデータもダウンロードしない",
+    ),
     retries: int = typer.Option(
         migrate_repository.DOWNLOAD_RETRIES,
         "--retries",
@@ -526,6 +532,7 @@ def migrate(
         export_dir,
         metadata_only,
         retries=retries,
+        cc_only=cc_only,
     )
 
     skipped = [problem for problem in problems if not problem.error]

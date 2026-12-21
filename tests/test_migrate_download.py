@@ -183,7 +183,7 @@ def test_download_file_rejects_unsafe_filename(tmp_path, get, url):
 # migrate 関数・migrate コマンド
 
 
-def oai_record_with_files(urls):
+def oai_record_with_files(urls, rights=None, rights_uri=None):
     """本文ファイルのURLを含む、JPCOARスキーマ2.0のOAI-PMHのレコード"""
     oai = "http://www.openarchives.org/OAI/2.0/"
     jpcoar = "https://github.com/JPCOAR/schema/blob/master/2.0/"
@@ -196,6 +196,12 @@ def oai_record_with_files(urls):
         metadata, f"{{{jpcoar}}}jpcoar", nsmap={"jpcoar": jpcoar, "dc": dc}
     )
     etree.SubElement(root, f"{{{dc}}}title").text = "テスト"
+    if rights is not None or rights_uri is not None:
+        right = etree.SubElement(root, f"{{{dc}}}rights")
+        right.text = rights
+        if rights_uri is not None:
+            rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+            right.set(f"{{{rdf}}}resource", rights_uri)
     for url in urls:
         file = etree.SubElement(root, f"{{{jpcoar}}}file")
         etree.SubElement(file, f"{{{jpcoar}}}URI").text = url
@@ -469,6 +475,102 @@ def test_migrate_command_retries_option(monkeypatch):
     args = ["migrate", "--base-url", "https://repo.example.jp/oai", "--export-dir", "x"]
     assert CliRunner().invoke(app, args).exit_code == 0
     assert CliRunner().invoke(app, [*args, "--retries", "0"]).exit_code == 0
-    assert calls == [{"retries": 3}, {"retries": 0}]
+    assert calls == [
+        {"retries": 3, "cc_only": False},
+        {"retries": 0, "cc_only": False},
+    ]
     result = CliRunner().invoke(app, [*args, "--retries", "-1"])
     assert result.exit_code != 0
+
+
+# --cc-only
+
+
+@pytest.mark.parametrize(
+    "right",
+    [
+        {"rights_uri": "https://creativecommons.org/licenses/by/4.0/deed.ja"},
+        {"rights_uri": "http://creativecommons.org/licenses/by-nc-nd/4.0/"},
+        {"rights_uri": "https://creativecommons.org/publicdomain/zero/1.0/"},
+        {"rights_uri": "https://creativecommons.org/publicdomain/mark/1.0/deed.ja"},
+    ],
+)
+def test_is_cc_licensed(right):
+    assert migrate.is_cc_licensed([{"rights": "© 2021 著者"}, right])
+
+
+@pytest.mark.parametrize(
+    "rights",
+    [
+        None,
+        [],
+        [{"lang": "ja"}],
+        [{"rights": "All rights reserved"}],
+        # 文章の中にのみURLが記述されている場合
+        [
+            {
+                "rights": "© 2021. This manuscript version is made available under the "
+                "CC-BY-NC-ND 4.0 license http://creativecommons.org/licenses/by-nc-nd/4.0/"
+            }
+        ],
+        # URLがなく、名称のみの場合
+        [{"rights": "CC BY 4.0"}],
+        [{"rights": "CC0"}],
+        [{"rights": "Creative Commons Attribution-NonCommercial 4.0 International"}],
+        [{"rights": "Public Domain"}],
+        [{"rights": "This work is not available under CC BY 4.0"}],
+        [{"rights_uri": "https://creativecommons.org/"}],
+        [{"rights": "This work is not in the public domain"}],
+        [{"rights_uri": "https://rightsstatements.org/vocab/InC/1.0/"}],
+    ],
+)
+def test_is_not_cc_licensed(rights):
+    assert not migrate.is_cc_licensed(rights)
+
+
+@pytest.mark.parametrize("metadata_only", [False, True])
+@pytest.mark.parametrize(
+    "rights_uri, licensed",
+    [
+        ("https://creativecommons.org/licenses/by/4.0/", True),
+        ("https://rightsstatements.org/vocab/InC/1.0/", False),
+        (None, False),
+    ],
+)
+def test_migrate_cc_only(
+    tmp_path, monkeypatch, get, rights_uri, licensed, metadata_only
+):
+    get.return_value = ok_response()
+    monkeypatch.chdir(tmp_path)
+    with patch.object(migrate, "Scythe") as scythe_cls:
+        scythe_cls.return_value.list_records.return_value = iter(
+            [oai_record_with_files([FILE_URL], rights_uri=rights_uri)]
+        )
+        problems = migrate.migrate(
+            "https://repo.example.jp/oai",
+            "jpcoar_2.0",
+            "2000-01-01",
+            "2100-01-01",
+            "export",
+            metadata_only,
+            cc_only=True,
+        )
+    assert problems == []
+    if not licensed:
+        # 対象外の資料は、フォルダもメタデータも作成しない
+        assert not (tmp_path / "export").exists()
+        get.assert_not_called()
+        return
+    [entry_dir] = list((tmp_path / "export").iterdir())
+    expected = ["jpcoar20.yaml"] if metadata_only else ["fulltext.pdf", "jpcoar20.yaml"]
+    assert leftover_files(entry_dir) == expected
+
+
+def test_migrate_command_cc_only_option(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        migrate, "migrate", lambda *args, **kwargs: calls.append(kwargs) or []
+    )
+    args = ["migrate", "--base-url", "https://repo.example.jp/oai", "--export-dir", "x"]
+    assert CliRunner().invoke(app, [*args, "--cc-only"]).exit_code == 0
+    assert calls == [{"retries": 3, "cc_only": True}]

@@ -27,6 +27,11 @@ DOWNLOAD_RETRY_BACKOFF = 2
 DOWNLOAD_RETRY_MAX_WAIT = 60
 # 一時的な問題を表し、再試行するHTTPのステータスコード
 RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
+# クリエイティブ・コモンズ・ライセンス、CC0、パブリックドメインマークのURL
+CC_LICENSE_URL = re.compile(
+    r"https?://(?:www\.)?creativecommons\.org/(?:licenses/[a-z]|publicdomain/[a-z])",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -198,6 +203,18 @@ def check_content_length(response, received: int) -> None:
         )
 
 
+def is_cc_licensed(rights: list[dict] | None) -> bool:
+    """権利情報（rights）に、クリエイティブ・コモンズ・ライセンスまたはパブリックドメインのURLが含まれるか
+
+    dc:rights の rdf:resource 属性（rights_uri）のみを確認し、権利情報の文章の中に
+    記述されたURLやライセンス名は対象としない
+    """
+    return any(
+        CC_LICENSE_URL.match(right.get("rights_uri", "").strip())
+        for right in rights or []
+    )
+
+
 def migrate(
     base_url,
     metadata_prefix,
@@ -206,10 +223,13 @@ def migrate(
     export_dir,
     metadata_only,
     retries: int = DOWNLOAD_RETRIES,
+    cc_only: bool = False,
 ) -> list[DownloadProblem]:
     """移行元のOAI-PMHから資料のメタデータとファイルを取得し、export_dir に保存する
 
     ファイルのダウンロードに一時的な問題で失敗した場合は、retries 回まで再試行する。
+    cc_only が True の場合、クリエイティブ・コモンズ・ライセンスまたは
+    パブリックドメインの資料のみを移行し、それ以外の資料はメタデータも保存しない。
     ダウンロードできなかったファイルの一覧を返す
     """
     problems: list[DownloadProblem] = []
@@ -304,6 +324,12 @@ def migrate(
                 if lang is not None:
                     d["lang"] = lang
                 rights.append(d)
+
+        if cc_only and not is_cc_licensed(rights):
+            logger.info(
+                f"{identifier} はクリエイティブ・コモンズ・ライセンスまたはパブリックドメインの資料ではないため、移行しません"
+            )
+            continue
 
         # 7 権利者情報
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7
