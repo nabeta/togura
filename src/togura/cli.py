@@ -507,13 +507,25 @@ def migrate(
     metadata_only: bool = typer.Option(
         False, "--metadata-only", is_flag=True, help="メタデータのみをダウンロードする"
     ),
+    retries: int = typer.Option(
+        migrate_repository.DOWNLOAD_RETRIES,
+        "--retries",
+        min=0,
+        help="ファイルのダウンロードに失敗した場合に再試行する回数。0を指定すると再試行しない",
+    ),
 ):
     """
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
     """
 
     problems = migrate_repository.migrate(
-        base_url, metadata_prefix, date_from, date_until, export_dir, metadata_only
+        base_url,
+        metadata_prefix,
+        date_from,
+        date_until,
+        export_dir,
+        metadata_only,
+        retries=retries,
     )
 
     skipped = [problem for problem in problems if not problem.error]
