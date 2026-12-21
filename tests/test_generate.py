@@ -288,6 +288,75 @@ def test_generate_invalid_yaml(project, content, message):
     assert not (project / "public" / "1").exists()
 
 
+# 公開用のフォルダに出力したファイルの確認
+
+
+def test_generate_stops_when_copy_is_corrupted(project, monkeypatch):
+    """公開用のフォルダにコピーしたファイルが元のファイルと一致しなければ、エラーで終了する"""
+    from togura import cli
+
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF original")
+    original = cli.generate_entry_files
+
+    def generate_and_corrupt(path, entry, output_dir, base_url):
+        original(path, entry, output_dir, base_url)
+        (output_dir / entry["id"] / "data" / "fulltext.pdf").write_bytes(
+            b"%PDF corrupt!"
+        )
+
+    monkeypatch.setattr(cli, "generate_entry_files", generate_and_corrupt)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert (
+        "資料 1 の公開用のファイル data/fulltext.pdf の内容が、元のファイルと一致しません"
+        in result.output
+    )
+    assert "Webサーバにアップロードしないでください" in result.output
+    assert "構築処理が完了しました" not in result.output
+    # 一覧ページやResourceSyncのファイルは出力しない
+    assert not (project / "public" / "index.html").exists()
+    assert not (project / "public" / "resourcelist.xml").exists()
+
+
+def test_generate_warns_leftover_data_file(project):
+    """work フォルダから削除したファイルが公開用のフォルダに残っていれば、警告を表示し、ファイルは削除しない"""
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF")
+    (work / "old.pdf").write_bytes(b"old")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert "警告" not in result.output
+
+    # ファイルの削除は、チェックサムの記録を更新して受け入れる必要がある
+    (work / "old.pdf").unlink()
+    result = runner.invoke(app, ["generate", "--accept-changes", "1"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "警告: 公開用のフォルダに、work フォルダにないファイル public/1/data/old.pdf があります"
+        in result.output
+    )
+    assert (project / "public" / "1" / "data" / "old.pdf").is_file()
+    assert "構築処理が完了しました" in result.output
+
+
+def test_generate_warns_leftover_entry_dir(project):
+    """work フォルダにない資料のフォルダが公開用のフォルダに残っていれば、警告を表示し、フォルダは削除しない"""
+    add_work(project, "1_bulletin")
+    work2 = add_work(project, "2_withdrawn")
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    shutil.move(work2, project / "archive" / work2.name)
+
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "警告: 公開用のフォルダに、work フォルダにない資料のフォルダ public/2 があります"
+        in result.output
+    )
+    assert "public/1 " not in result.output
+    assert (project / "public" / "2").is_dir()
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
