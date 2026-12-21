@@ -1,6 +1,7 @@
 import os
 import re
 import tempfile
+import time
 from dataclasses import dataclass
 from logging import DEBUG, getLogger
 from urllib.parse import urlparse
@@ -18,15 +19,23 @@ DOWNLOAD_TIMEOUT = (10, 60)
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 # 資料のフォルダに保存しないファイル名（メタデータのファイルを上書きしないため）
 RESERVED_FILENAMES = {"jpcoar20.yaml"}
+# ダウンロードに失敗した場合に再試行する回数の初期値
+DOWNLOAD_RETRIES = 3
+# 再試行までの待ち時間（秒）。1回目は2秒、2回目は4秒、3回目は8秒と倍にする
+DOWNLOAD_RETRY_BACKOFF = 2
+# 再試行までの待ち時間の上限（秒）。Retry-After ヘッダの値もこの時間までとする
+DOWNLOAD_RETRY_MAX_WAIT = 60
+# 一時的な問題を表し、再試行するHTTPのステータスコード
+RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 @dataclass
 class DownloadProblem:
     """ダウンロードできなかったファイル
 
-    error が True の場合は、通信の失敗やファイルの大きさの不一致など、
-    ファイルが正しく保存できなかったもの。False の場合は、HTTPのステータスコードが200以外で
-    スキップしたもの（アクセスが制限されたファイルなど）
+    error が True の場合は、再試行しても通信の失敗やファイルの大きさの不一致、
+    サーバのエラー（HTTPのステータスコード 429・5xx）が続き、ファイルが正しく保存できなかったもの。
+    False の場合は、それ以外の200以外のステータスコードでスキップしたもの（アクセスが制限されたファイルなど）
     """
 
     url: str
@@ -36,7 +45,18 @@ class DownloadProblem:
 
 
 class DownloadError(Exception):
-    """ファイルが正しくダウンロードできなかった"""
+    """ファイルが正しくダウンロードできなかった
+
+    retryable: 通信の失敗など、再試行すれば成功する可能性があるか
+    retry_after: 移行元のサーバが Retry-After ヘッダで指定した、再試行までの待ち時間（秒）
+    """
+
+    def __init__(
+        self, message: str, retryable: bool = True, retry_after: float | None = None
+    ):
+        super().__init__(message)
+        self.retryable = retryable
+        self.retry_after = retry_after
 
 
 class DownloadSkipped(Exception):
@@ -50,7 +70,9 @@ def download_filename(url: str) -> str:
     """
     filename = urlparse(url).path.split("/")[-1]
     if not filename or filename.startswith(".") or filename in RESERVED_FILENAMES:
-        raise DownloadError(f"URLから保存するファイル名 {filename!r} を決められません")
+        raise DownloadError(
+            f"URLから保存するファイル名 {filename!r} を決められません", retryable=False
+        )
     return filename
 
 
@@ -70,6 +92,11 @@ def download_file(url: str, dir_name: str) -> str:
         raise DownloadError(f"接続に失敗しました（{e}）") from e
 
     with response:
+        if response.status_code in RETRY_STATUS_CODES:
+            raise DownloadError(
+                f"HTTPのステータスコードが {response.status_code} です",
+                retry_after=retry_after_seconds(response),
+            )
         if response.status_code != requests.codes.ok:
             raise DownloadSkipped(
                 f"HTTPのステータスコードが {response.status_code} です"
@@ -100,6 +127,50 @@ def download_file(url: str, dir_name: str) -> str:
     return path
 
 
+def retry_after_seconds(response) -> float | None:
+    """Retry-After ヘッダの待ち時間（秒）。秒数で指定されていない場合（日時など）は None"""
+    value = response.headers.get("Retry-After")
+    if value is None:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        return None
+
+
+def download_file_with_retry(
+    url: str, dir_name: str, retries: int = DOWNLOAD_RETRIES, sleep=None
+) -> str:
+    """ファイルをダウンロードし、一時的な問題で失敗した場合は retries 回まで再試行する
+
+    通信の失敗・受信したデータの大きさの不一致・HTTPのステータスコード 429・5xx の場合に再試行する。
+    再試行までの待ち時間は、Retry-After ヘッダがあればその秒数、なければ2秒・4秒・8秒…と倍にする
+    （いずれも DOWNLOAD_RETRY_MAX_WAIT 秒まで）
+    """
+    if sleep is None:
+        sleep = time.sleep
+    attempts = retries + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            return download_file(url, dir_name)
+        except DownloadError as e:
+            if not e.retryable or attempt == attempts:
+                if attempt > 1:
+                    raise DownloadError(
+                        f"{e}（{attempt}回試行しました）", retryable=False
+                    ) from e
+                raise
+            wait = e.retry_after
+            if wait is None:
+                wait = DOWNLOAD_RETRY_BACKOFF * 2 ** (attempt - 1)
+            wait = min(wait, DOWNLOAD_RETRY_MAX_WAIT)
+            logger.warning(
+                f"{url} のダウンロードに失敗しました（{e}）。{wait:g}秒後に再試行します（{attempt}/{retries}）"
+            )
+            sleep(wait)
+    raise AssertionError("unreachable")
+
+
 def current_umask() -> int:
     """現在のプロセスのumask（取得するには一度設定する必要があるため、同じ値を設定し直す）"""
     umask = os.umask(0)
@@ -128,10 +199,17 @@ def check_content_length(response, received: int) -> None:
 
 
 def migrate(
-    base_url, metadata_prefix, date_from, date_until, export_dir, metadata_only
+    base_url,
+    metadata_prefix,
+    date_from,
+    date_until,
+    export_dir,
+    metadata_only,
+    retries: int = DOWNLOAD_RETRIES,
 ) -> list[DownloadProblem]:
     """移行元のOAI-PMHから資料のメタデータとファイルを取得し、export_dir に保存する
 
+    ファイルのダウンロードに一時的な問題で失敗した場合は、retries 回まで再試行する。
     ダウンロードできなかったファイルの一覧を返す
     """
     problems: list[DownloadProblem] = []
@@ -1326,7 +1404,7 @@ def migrate(
                     and urlparse(file_uri).scheme == urlparse(base_url).scheme
                 ):
                     try:
-                        download_file(file_uri, dir_name)
+                        download_file_with_retry(file_uri, dir_name, retries)
                         logger.debug(f"downloaded {file_uri}")
                     except DownloadSkipped as e:
                         logger.debug(f"skipped {file_uri}: {e}")

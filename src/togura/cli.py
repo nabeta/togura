@@ -16,7 +16,7 @@ import xmlschema
 from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
-from togura import html, iiif, importer, jalc, jpcoar, resourcesync, ro_crate, verify
+from togura import fixity, html, iiif, importer, jalc, jpcoar, resourcesync, ro_crate, verify
 from togura.config import Config, write_config
 
 __version__ = metadata.version("togura")
@@ -46,7 +46,7 @@ def main(
 
 PACKAGE_DIR = Path(__file__).parent
 # setup で作成する空のディレクトリ
-PROJECT_DIRS = ["archive", "public/.well-known", "schema", "trash", "work"]
+PROJECT_DIRS = ["archive", "checksums", "public/.well-known", "schema", "trash", "work"]
 # setup でパッケージからコピーするディレクトリ
 PROJECT_COPY_DIRS = ["samples", "templates", ".vscode"]
 
@@ -286,6 +286,76 @@ def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
     return entries
 
 
+def check_checksums(
+    entries: list[tuple[Path, dict]], checksums_dir: Path, accepted_ids: list[str]
+) -> None:
+    """資料のファイルを記録したチェックサムと比べ、問題がなければ記録を更新する
+
+    - 新しいファイル: 記録する
+    - チェックサムと更新日時が変わったファイル: 意図して置き換えたものとみなし、記録を更新する
+    - チェックサムが変わったのに更新日時が変わっていないファイル（破損した可能性がある）と、
+      記録があるのに見つからないファイル: エラーを表示して終了する。この場合、記録は変更しない
+
+    accepted_ids で指定した登録番号の資料は、エラーにせず、記録を現在のファイルで更新する
+    """
+    entry_ids = {entry["id"] for _, entry in entries}
+    for entry_id in accepted_ids:
+        if entry_id not in entry_ids:
+            exit_with_error(
+                f"--accept-changes で指定した登録番号 {entry_id} の資料が work フォルダにありません。"
+            )
+
+    checks = [
+        fixity.check_entry(path, entry["id"], checksums_dir) for path, entry in entries
+    ]
+    problems = [
+        check
+        for check in checks
+        if check.has_problems and check.entry_id not in accepted_ids
+    ]
+    if problems:
+        for check in problems:
+            for name in check.corrupted:
+                typer.echo(
+                    f"エラー: 資料 {check.entry_dir.name} のファイル {name} の内容が、記録したチェックサムと一致しません。ファイルの更新日時は変わっていません。",
+                    err=True,
+                )
+            for name in check.missing:
+                typer.echo(
+                    f"エラー: 資料 {check.entry_dir.name} のファイル {name} が見つかりません。",
+                    err=True,
+                )
+        problem_ids = " ".join(
+            f"--accept-changes {check.entry_id}" for check in problems
+        )
+        typer.echo(
+            "ファイルが破損しているか、意図せず削除された可能性があります。"
+            "バックアップからファイルを復元してください。\n"
+            "ファイルが正しいことを確認した場合や、ファイルを意図して削除した場合は、"
+            "以下のコマンドを実行して記録を更新してください。\n"
+            f"uv run togura generate {problem_ids}",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    added = 0
+    for check in checks:
+        accepted = check.entry_id in accepted_ids
+        if check.outdated or accepted:
+            fixity.record(check, checksums_dir)
+        for name in check.replaced:
+            typer.echo(
+                f"資料 {check.entry_dir.name} のファイル {name} が置き換えられたため、チェックサムの記録を更新しました。"
+            )
+        if accepted and check.has_problems:
+            typer.echo(
+                f"資料 {check.entry_dir.name} のチェックサムの記録を更新しました。"
+            )
+        added += len(check.added)
+    if added:
+        typer.echo(f"{added}件のファイルのチェックサムを新しく記録しました。")
+
+
 def generate_entry_files(path: Path, entry: dict, output_dir: Path, base_url: str):
     """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XML、IIIFマニフェストを出力する"""
     yaml_path = path / "jpcoar20.yaml"
@@ -338,6 +408,13 @@ def generate(
             help="ResourceSyncの変更リスト（changelist.xml）に含める変更の開始日（YYYY-MM-DD）",
         ),
     ] = None,
+    accept_changes: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--accept-changes",
+            help="ファイルを意図して置き換え・削除した資料の登録番号。チェックサムの記録を現在のファイルで更新します（複数指定可）",
+        ),
+    ] = None,
 ):
     """
     HTMLファイルとメタデータファイルを出力します。
@@ -345,6 +422,7 @@ def generate(
     data_dir = Path.cwd() / "work"
     output_dir = Path.cwd() / "public"
     trash_dir = Path.cwd() / "trash"
+    checksums_dir = Path.cwd() / fixity.CHECKSUMS_DIR
 
     if not (Path.cwd() / "config.yaml").is_file():
         exit_with_error(
@@ -363,6 +441,11 @@ def generate(
     check_entry_ids(paths)
     warn_leading_zero_dirs(paths)
     entries = load_entries(paths)
+    # 資料のファイルが破損・変更・削除されていないか確認する
+    try:
+        check_checksums(entries, checksums_dir, accept_changes or [])
+    except ValueError as e:
+        exit_with_error(str(e))
 
     copy_errors = []
     for path, entry in entries:
@@ -414,13 +497,25 @@ def migrate(
     metadata_only: bool = typer.Option(
         False, "--metadata-only", is_flag=True, help="メタデータのみをダウンロードする"
     ),
+    retries: int = typer.Option(
+        migrate_repository.DOWNLOAD_RETRIES,
+        "--retries",
+        min=0,
+        help="ファイルのダウンロードに失敗した場合に再試行する回数。0を指定すると再試行しない",
+    ),
 ):
     """
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
     """
 
     problems = migrate_repository.migrate(
-        base_url, metadata_prefix, date_from, date_until, export_dir, metadata_only
+        base_url,
+        metadata_prefix,
+        date_from,
+        date_until,
+        export_dir,
+        metadata_only,
+        retries=retries,
     )
 
     skipped = [problem for problem in problems if not problem.error]
