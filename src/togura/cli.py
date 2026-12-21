@@ -780,6 +780,53 @@ def validate(
         raise typer.Exit(code=1)
 
 
+# stats コマンドで集計するディレクトリ
+STATS_DIRS = ["work", "public", "archive", "trash"]
+
+
+def directory_usage(path: Path) -> tuple[int, int]:
+    """ディレクトリの中のファイル数と合計サイズ（バイト）を返す
+
+    シンボリックリンクはたどらず、数えない
+    """
+    file_count = 0
+    total_size = 0
+    for file in path.rglob("*"):
+        if file.is_symlink() or not file.is_file():
+            continue
+        file_count += 1
+        total_size += file.stat().st_size
+    return file_count, total_size
+
+
+def format_size(size: int) -> str:
+    """バイト数を読みやすい単位の文字列に変換する"""
+    value = float(size)
+    for unit in ["B", "KB", "MB", "GB", "TB"]:
+        if value < 1024 or unit == "TB":
+            break
+        value /= 1024
+    if unit == "B":
+        return f"{size} B"
+    return f"{value:.1f} {unit}"
+
+
+@app.command()
+def stats():
+    """
+    work・public・archive・trashフォルダのファイル数とディスク使用量を出力します。
+    """
+    for name in STATS_DIRS:
+        path = Path.cwd() / name
+        if not path.is_dir():
+            typer.echo(f"{name}: フォルダがありません。")
+            continue
+        file_count, total_size = directory_usage(path)
+        typer.echo(
+            f"{name}: {file_count}ファイル, {format_size(total_size)} ({total_size:,} バイト)"
+        )
+
+
 @work_file_app.command("import")
 def import_from_work_id(
     file: Annotated[
