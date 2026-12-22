@@ -20,8 +20,9 @@ from urllib.parse import quote, unquote
 import requests
 
 from togura import collection, fixity
-from togura.collection import NON_ENTRY_DIRS, entry_id_of
+from togura.collection import entry_id_of
 from togura.jpcoar import DATA_DIR
+from togura.resourcesync import NON_ENTRY_DIRS
 
 RO_CRATE_METADATA = "ro-crate-metadata.json"
 # Webサーバ上のファイルを取得する際のタイムアウト（秒）。接続まで、およびデータの受信の間隔の上限
@@ -42,42 +43,41 @@ def crate_files(entry_output_dir: Path) -> dict[str, dict]:
     }
 
 
-def check_entry_output(output_dir: Path, entry_path: str) -> list[str]:
+def check_entry_output(output_dir: Path, entry_id: str) -> list[str]:
     """公開用のフォルダの資料のファイルを、RO-Crateのメタデータの大きさ・SHA-256と比べる
 
-    entry_path は公開用のフォルダからの相対パス（登録番号、または「コレクション名/登録番号」）。
     一致しないファイルについて、エラーメッセージの一覧を返す
     """
-    entry_output_dir = output_dir / entry_path
+    entry_output_dir = output_dir / entry_id
     errors = []
     for relative_path, entity in crate_files(entry_output_dir).items():
         path = entry_output_dir / relative_path
         if not path.is_file():
             errors.append(
-                f"資料 {entry_path} の公開用のファイル {relative_path} が見つかりません。"
+                f"資料 {entry_id} の公開用のファイル {relative_path} が見つかりません。"
             )
             continue
         size = entity.get("contentSize")
         if size is not None and str(path.stat().st_size) != str(size):
             errors.append(
-                f"資料 {entry_path} の公開用のファイル {relative_path} の大きさ（{path.stat().st_size}バイト）が、"
+                f"資料 {entry_id} の公開用のファイル {relative_path} の大きさ（{path.stat().st_size}バイト）が、"
                 f"元のファイル（{size}バイト）と一致しません。"
             )
             continue
         if fixity.sha256_of(path) != entity["sha256"]:
             errors.append(
-                f"資料 {entry_path} の公開用のファイル {relative_path} の内容が、元のファイルと一致しません。"
+                f"資料 {entry_id} の公開用のファイル {relative_path} の内容が、元のファイルと一致しません。"
             )
     return errors
 
 
-def leftover_data_files(output_dir: Path, entry_path: str) -> list[str]:
+def leftover_data_files(output_dir: Path, entry_id: str) -> list[str]:
     """公開用のフォルダの data サブフォルダにあるのに、RO-Crateのメタデータにないファイル
 
     work フォルダの資料のフォルダから削除したファイルが残っているもの。名前が . で始まる
     隠しファイルは対象外とする
     """
-    entry_output_dir = output_dir / entry_path
+    entry_output_dir = output_dir / entry_id
     data_dir = entry_output_dir / DATA_DIR
     if not data_dir.is_dir():
         return []
@@ -89,29 +89,39 @@ def leftover_data_files(output_dir: Path, entry_path: str) -> list[str]:
     )
 
 
-def leftover_entry_dirs(
-    output_dir: Path,
-    entry_paths: set[str],
-    collection_paths: set[str] | frozenset[str] = frozenset(),
-) -> list[str]:
-    """公開用のフォルダにあるのに、work フォルダにない資料・コレクションのフォルダ
+def leftover_entry_dirs(output_dir: Path, entry_ids: set[str]) -> list[str]:
+    """公開用のフォルダにあるのに、work フォルダにない資料のフォルダ（登録番号）
 
-    取り下げた資料などで、公開用のフォルダを削除していないもの。引数と戻り値は、いずれも
-    公開用のフォルダからの相対パス
+    取り下げた資料などで、公開用のフォルダを削除していないもの
+    """
+    return sorted(
+        path.name
+        for path in output_dir.iterdir()
+        if path.is_dir()
+        and not path.name.startswith(".")
+        and path.name not in NON_ENTRY_DIRS
+        and path.name not in entry_ids
+    )
+
+
+def leftover_collection_dirs(
+    output_dir: Path, collection_paths: list[str]
+) -> list[str]:
+    """公開用の collections フォルダにあるのに、work フォルダにないコレクションのフォルダ
+
+    引数と戻り値は、いずれも公開用のフォルダからの相対パス。親のフォルダが戻り値に含まれる場合、
+    その中のフォルダは含めない
     """
     leftovers = []
-    # 公開用のフォルダの直下と、work フォルダにあるコレクションの中を確認する
-    for parent in ["", *collection_paths]:
+    for parent in [collection.COLLECTIONS_DIR, *collection_paths]:
         parent_dir = output_dir / parent
         if not parent_dir.is_dir():
             continue
         for path in parent_dir.iterdir():
-            relative = path.relative_to(output_dir).as_posix()
+            relative = f"{parent}/{path.name}"
             if (
                 path.is_dir()
                 and not path.name.startswith(".")
-                and relative not in NON_ENTRY_DIRS
-                and relative not in entry_paths
                 and relative not in collection_paths
             ):
                 leftovers.append(relative)
@@ -203,32 +213,32 @@ def check_public(root: Path, entry_ids: set[str] | None, report: Report) -> None
     output_dir = root / "public"
     if not output_dir.is_dir():
         return
-    for entry_path in collection.public_entry_paths(output_dir):
-        entry_output_dir = output_dir / entry_path
+    work_ids = {entry_id_of(path) for path in entry_dirs(root, "work")}
+    for entry_output_dir in sorted(output_dir.iterdir()):
+        entry_id = entry_output_dir.name
         if not (entry_output_dir / RO_CRATE_METADATA).is_file():
             continue
-        if entry_ids is not None and entry_output_dir.name not in entry_ids:
+        if entry_ids is not None and entry_id not in entry_ids:
             continue
         report.checked += len(crate_files(entry_output_dir))
-        report.errors.extend(check_entry_output(output_dir, entry_path))
-        for name in leftover_data_files(output_dir, entry_path):
+        report.errors.extend(check_entry_output(output_dir, entry_id))
+        for name in leftover_data_files(output_dir, entry_id):
             report.warnings.append(
-                f"公開用のフォルダに、work フォルダにないファイル public/{entry_path}/{name} があります。"
+                f"公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
             )
-    work_dir = root / "work"
-    work_paths = collection.walk(work_dir) if work_dir.is_dir() else []
-    collection_paths = {
-        collection.public_path(path, work_dir)
-        for path in work_paths
-        if collection.is_collection(path)
-    }
-    entry_paths = {
-        collection.public_path(path, work_dir) for path in entry_dirs(root, "work")
-    }
-    for leftover in leftover_entry_dirs(output_dir, entry_paths, collection_paths):
-        if entry_ids is None or Path(leftover).name in entry_ids:
+    for entry_id in leftover_entry_dirs(output_dir, work_ids):
+        if entry_ids is None or entry_id in entry_ids:
             report.warnings.append(
-                f"公開用のフォルダに、work フォルダにない資料のフォルダ public/{leftover} があります。"
+                f"公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
+            )
+    if entry_ids is None:
+        work_dir = root / "work"
+        collection_paths = (
+            collection.public_paths(work_dir) if work_dir.is_dir() else []
+        )
+        for path in leftover_collection_dirs(output_dir, collection_paths):
+            report.warnings.append(
+                f"公開用のフォルダに、work フォルダにないコレクションのフォルダ public/{path} があります。"
             )
 
 
@@ -239,11 +249,8 @@ def public_files(output_dir: Path, entry_ids: set[str] | None) -> list[Path]:
     entry_ids を指定した場合は、その登録番号の資料のフォルダのファイルのみとする
     """
     if entry_ids is not None:
-        roots = [
-            output_dir / entry_path
-            for entry_path in collection.public_entry_paths(output_dir)
-            if Path(entry_path).name in entry_ids
-        ]
+        dirs = [output_dir / entry_id for entry_id in sorted(entry_ids)]
+        roots = [d for d in dirs if d.is_dir()]
     else:
         roots = [output_dir]
     files = []

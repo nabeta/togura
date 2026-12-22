@@ -2,19 +2,19 @@
 
 work フォルダなどにある、名前が _ で始まるフォルダをコレクションとして扱う。コレクションの中には、
 資料のフォルダ（<登録番号>_<任意の文字列>）と、別のコレクションのフォルダを作成できる。
-公開用のフォルダには、名前の先頭の _ を1つ取り除いた名前のフォルダを、同じ階層で作成する。
 
-    work/_kiyo/_vol1/1001_my_article → public/kiyo/vol1/1001
+資料は、コレクションの中にある場合も、公開用のフォルダの直下の登録番号のフォルダに出力する。
+公開用の collections フォルダには、名前の先頭の _ を1つ取り除いた名前のコレクションのフォルダを
+同じ階層で作成し、資料へのリンクを表示する一覧ページのみを出力する。
+
+    work/_kiyo/_vol1/1001_my_article → public/1001、public/collections/kiyo/vol1/index.html
 """
 
 from pathlib import Path
-from urllib.parse import quote, urljoin
 
 COLLECTION_PREFIX = "_"
-# 公開用のフォルダの直下のうち、資料・コレクションのフォルダではないもの
-NON_ENTRY_DIRS = {".keep", ".well-known", "images"}
-# 公開用の資料のフォルダに出力するメタデータのファイル。コレクションのフォルダにはない
-ENTRY_METADATA_FILES = ("jpcoar20.xml", "ro-crate-metadata.json", "jalc.xml")
+# 公開用のフォルダの、コレクションのフォルダを保存するフォルダ
+COLLECTIONS_DIR = "collections"
 
 
 def is_collection(path: Path) -> bool:
@@ -48,42 +48,25 @@ def entry_dirs(root: Path) -> list[Path]:
 
 
 def public_name(path: Path) -> str:
-    """公開用のフォルダでの名前。コレクションは先頭の _ を1つ取り除き、資料は登録番号とする"""
-    if path.name.startswith(COLLECTION_PREFIX):
-        return path.name.removeprefix(COLLECTION_PREFIX)
-    return entry_id_of(path)
+    """コレクションの公開用の名前。フォルダ名の先頭の _ を1つ取り除く"""
+    return path.name.removeprefix(COLLECTION_PREFIX)
 
 
 def public_path(path: Path, root: Path) -> str:
-    """資料・コレクションのフォルダの、公開用のフォルダからの相対パス（"kiyo/vol1/1001" など）"""
-    parents = [root / parent for parent in path.relative_to(root).parents][:-1]
-    return "/".join(public_name(p) for p in [*reversed(parents), path])
+    """コレクションのフォルダの、公開用のフォルダからの相対パス（"collections/kiyo/vol1" など）
+
+    path が root と同じ場合は COLLECTIONS_DIR を返す
+    """
+    if path == root:
+        return COLLECTIONS_DIR
+    return f"{public_path(path.parent, root)}/{public_name(path)}"
+
+
+def public_paths(root: Path) -> list[str]:
+    """フォルダの中のすべてのコレクションの、公開用のフォルダからの相対パス"""
+    return [public_path(path, root) for path in walk(root) if is_collection(path)]
 
 
 def parent_path(path: str) -> str:
-    """public_path の親のコレクションのパス。コレクションの中でなければ空の文字列"""
+    """public_path の親のフォルダのパス。最上位のコレクションでは COLLECTIONS_DIR になる"""
     return path.rpartition("/")[0]
-
-
-def collection_url(base_url: str, path: str) -> str:
-    """コレクションのURL。資料のURLは、このURLに登録番号を続けたものになる
-
-    path が空の場合（コレクションの中でない場合）は、base_url をそのまま返す
-    """
-    return urljoin(base_url, f"{quote(path)}/") if path else base_url
-
-
-def public_entry_paths(output_dir: Path, parent: str = "") -> list[str]:
-    """公開用のフォルダとその中のコレクションにある、資料のフォルダの相対パスの一覧"""
-    paths = []
-    for path in sorted((output_dir / parent).iterdir()):
-        if not path.is_dir() or path.name.startswith("."):
-            continue
-        if not parent and path.name in NON_ENTRY_DIRS:
-            continue
-        relative = f"{parent}/{path.name}" if parent else path.name
-        if any((path / name).is_file() for name in ENTRY_METADATA_FILES):
-            paths.append(relative)
-        else:
-            paths += public_entry_paths(output_dir, relative)
-    return paths

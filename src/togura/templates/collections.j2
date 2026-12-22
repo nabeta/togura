@@ -1,0 +1,30 @@
+{% extends "base.j2" %}
+{% import "macros.j2" as m %}
+
+{# 最上位のコレクションの一覧（collections/index.html）。リンクはこのページからの相対パス #}
+
+{% block title %}コレクションの一覧 | {{ site_name }}{% endblock %}
+
+{% block content %}
+  {{ m.site_header(site_name, root) }}
+
+  <h1>コレクションの一覧</h1>
+
+  {% if collections %}
+    <ul>
+      {% for collection in collections %}
+        <li><a href="{{ collection|urlencode }}/index.html">{{ collection }}</a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>コレクションはありません。</p>
+  {% endif %}
+
+  <div>
+    <a href="{{ root }}/index.html">トップページ</a>
+  </div>
+
+  {% call m.last_updated(now) %}
+    <a href="{{ root }}/resourcelist.xml">ResourceSync XML</a>
+  {% endcall %}
+{% endblock %}

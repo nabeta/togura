@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-  {{ m.site_header(site_name, root|default("..")) }}
+  {{ m.site_header(site_name, "..") }}
 
   <h1>{{ entry.title[0].title }}</h1>
 
@@ -368,10 +368,10 @@
   {% endif %}
 
   <div>
-    <a href="{{ root|default("..") }}/index.html">トップページ</a>
+    <a href="../index.html">トップページ</a>
     {# コレクションの資料の場合は、コレクションの一覧ページへのリンク #}
-    {% if collection_name %}
-      <a href="../index.html">{{ collection_name }}</a>
+    {% if collection_path %}
+      <a href="../{{ collection_path|urlencode }}/index.html">{{ collection_name }}</a>
     {% endif %}
   </div>
 

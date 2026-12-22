@@ -129,33 +129,40 @@ def write_collection_pages(
     env: Environment,
     output_dir: Path,
     collection_paths: list[str],
-    entries: list,
+    collection_entries: dict[str, list],
     site_name: str,
     per_page: int,
 ) -> None:
-    """コレクションごとの一覧ページ（<コレクション名>/index.html、index2.html など）を出力する
+    """コレクションごとの一覧ページ（collections/<コレクション名>/index.html、index2.html など）を出力する
 
     直下のコレクションへのリンクと、直下の資料の一覧を表示する。資料は per_page 件ずつの
-    ページに分け、資料がなくても1ページ目は出力する
+    ページに分け、資料がなくても1ページ目は出力する。collection_entries は、コレクションの
+    パスごとの、直下の資料の一覧
     """
     for path in collection_paths:
+        parent = collection.parent_path(path)
         collection_dir = output_dir / path
         collection_dir.mkdir(parents=True, exist_ok=True)
-        # 資料へのリンクは、コレクションのフォルダからの相対パスにする
-        collection_entries = [
-            {**entry, "path": entry["id"]}
-            for entry in entries
-            if collection.parent_path(entry["path"]) == path
+        root = root_path(path)
+        # 資料は公開用のフォルダの直下にあるため、一覧ページからの相対パスをリンクにする
+        entries = [
+            {**entry, "path": f"{root}/{entry['id']}"}
+            for entry in collection_entries.get(path, [])
         ]
-        for page in paginate(collection_entries, per_page) or [Page(1, [], 1)]:
+        for page in paginate(entries, per_page) or [Page(1, [], 1)]:
             write_html(
                 collection_dir / collection_page_filename(page.number),
                 env.get_template("collection.j2").render(
                     name=Path(path).name,
-                    parent_name=Path(collection.parent_path(path)).name,
+                    # 最上位のコレクションでは、collections/index.html へのリンクにする
+                    parent_name=(
+                        Path(parent).name
+                        if parent != collection.COLLECTIONS_DIR
+                        else "コレクションの一覧"
+                    ),
                     collections=child_collections(collection_paths, path),
                     entries=page.entries,
-                    total_entries=len(collection_entries),
+                    total_entries=len(entries),
                     page=page.number,
                     per_page=per_page,
                     total_pages=page.total_pages,
@@ -163,14 +170,36 @@ def write_collection_pages(
                     and collection_page_filename(page.previous_page),
                     next_page=page.next_page
                     and collection_page_filename(page.next_page),
-                    root=root_path(path),
+                    root=root,
                     site_name=site_name,
                 ),
             )
 
 
+def write_collections_index(
+    env: Environment, output_dir: Path, collection_paths: list[str], site_name: str
+) -> None:
+    """最上位のコレクションの一覧ページ（collections/index.html）を出力する
+
+    コレクションがなければ出力しない。ただし、以前に出力した collections フォルダが残っている場合は、
+    削除したコレクションへのリンクが残らないように出力し直す
+    """
+    collections_dir = output_dir / collection.COLLECTIONS_DIR
+    if not collection_paths and not collections_dir.is_dir():
+        return
+    collections_dir.mkdir(parents=True, exist_ok=True)
+    write_html(
+        collections_dir / "index.html",
+        env.get_template("collections.j2").render(
+            collections=child_collections(collection_paths, collection.COLLECTIONS_DIR),
+            root=root_path(collection.COLLECTIONS_DIR),
+            site_name=site_name,
+        ),
+    )
+
+
 def child_collections(collection_paths: list[str], parent: str) -> list[str]:
-    """parent の直下のコレクションの名前。parent が空の文字列の場合は、最上位のコレクション"""
+    """parent のフォルダの直下のコレクションの名前"""
     return [
         Path(path).name
         for path in collection_paths
@@ -183,7 +212,7 @@ def generate(data_dir, output_dir, base_url, per_page=100):
 
     資料ごとの詳細画面（<登録番号>/ro-crate-preview.html）、一覧ページ
     （index1.html など）、トップページ（index.html）を出力し、画像ファイルをコピーする。
-    コレクションの資料の詳細画面と、コレクションごとの一覧ページは、コレクションのフォルダに出力する
+    コレクションごとの一覧ページは collections フォルダに出力する
     """
     data_dir = Path(data_dir)
     output_dir = Path(output_dir)
@@ -195,6 +224,8 @@ def generate(data_dir, output_dir, base_url, per_page=100):
 
     # 詳細画面を出力する。一覧は新しい順（登録番号の降順）とする
     entries = []
+    # コレクションのパスと、その直下の資料の一覧
+    collection_entries: dict[str, list] = {}
     paths = sorted(
         collection.entry_dirs(data_dir),
         key=entry_sort_key,
@@ -210,29 +241,31 @@ def generate(data_dir, output_dir, base_url, per_page=100):
             continue
 
         entry["id"] = collection.entry_id_of(path)
-        # トップページからの相対パス。コレクションの中でなければ、登録番号と同じ
-        entry["path"] = collection.public_path(path, data_dir)
         entries.append(entry)
-        entry_dir = output_dir / entry["path"]
-        entry_dir.mkdir(parents=True, exist_ok=True)
-        parent = collection.parent_path(entry["path"])
-        parent_url = collection.collection_url(base_url, parent)
+        # 資料は、コレクションの中にある場合も、公開用のフォルダの直下に出力する
+        (output_dir / entry["id"]).mkdir(parents=True, exist_ok=True)
+        # 資料が直接入っているコレクション。コレクションの中でなければ空の文字列
+        collection_path = (
+            collection.public_path(path.parent, data_dir)
+            if path.parent != data_dir
+            else ""
+        )
+        if collection_path:
+            collection_entries.setdefault(collection_path, []).append(entry)
         # generate コマンドで出力したIIIFマニフェスト（画像ファイルのある資料のみ）
         iiif_manifest = (
-            iiif.manifest_url(parent_url, entry["id"])
-            if (entry_dir / iiif.MANIFEST_FILENAME).is_file()
+            iiif.manifest_url(base_url, entry["id"])
+            if (output_dir / entry["id"] / iiif.MANIFEST_FILENAME).is_file()
             else None
         )
         write_html(
-            entry_dir / "ro-crate-preview.html",
+            output_dir / entry["id"] / "ro-crate-preview.html",
             env.get_template("show.j2").render(
                 entry=entry,
                 files=entry_files(path),
-                # テンプレートでは、base_url のあとに / と登録番号を続けてURLとする
-                base_url=parent_url.rstrip("/") if parent else base_url,
-                # 詳細画面からトップページへの相対パス
-                root=root_path(entry["path"]),
-                collection_name=Path(parent).name,
+                base_url=base_url,
+                collection_path=collection_path,
+                collection_name=Path(collection_path).name,
                 site_name=conf.site_name,
                 mirador_url=conf.mirador_url,
                 iiif_manifest=iiif_manifest,
@@ -240,13 +273,10 @@ def generate(data_dir, output_dir, base_url, per_page=100):
         )
 
     # コレクションごとの一覧ページを出力する
-    collection_paths = [
-        collection.public_path(path, data_dir)
-        for path in collection.walk(data_dir)
-        if collection.is_collection(path)
-    ]
+    collection_paths = collection.public_paths(data_dir)
+    write_collections_index(env, output_dir, collection_paths, conf.site_name)
     write_collection_pages(
-        env, output_dir, collection_paths, entries, conf.site_name, per_page
+        env, output_dir, collection_paths, collection_entries, conf.site_name, per_page
     )
 
     # 一覧ページ（index1.html など）を出力する
@@ -270,7 +300,7 @@ def generate(data_dir, output_dir, base_url, per_page=100):
         env.get_template("index.j2").render(
             entries=entries[:RECENT_ENTRIES],
             total_pages=len(pages),
-            collections=child_collections(collection_paths, ""),
+            collections=child_collections(collection_paths, collection.COLLECTIONS_DIR),
             site_name=conf.site_name,
         ),
     )

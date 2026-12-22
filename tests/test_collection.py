@@ -12,8 +12,8 @@ from resync import ChangeList, ResourceList
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
-from togura import collection, html, importer, verify
-from togura.cli import app, create_project_files, public_metadata_files
+from togura import html, importer, verify
+from togura.cli import app, create_project_files
 
 runner = CliRunner()
 SAMPLE_YAML = (
@@ -21,7 +21,7 @@ SAMPLE_YAML = (
     / "src/togura/samples/01_departmental_bulletin_paper_oa/jpcoar20.yaml"
 )
 BASE_URL = "https://togura.example.jp"
-ENTRY_PATHS = ["1", "kiyo/2", "kiyo/vol1/3"]
+ENTRY_IDS = ["1", "2", "3"]
 
 
 def add_entry(project: Path, path: str) -> Path:
@@ -68,17 +68,27 @@ def test_generate_collections(project):
     assert result.exit_code == 0, result.output
     assert "警告" not in result.output
     public = project / "public"
-    assert collection.public_entry_paths(public) == ENTRY_PATHS
-    for path in ENTRY_PATHS:
+    # 資料はすべて、公開用のフォルダの直下に出力する
+    for path in ENTRY_IDS:
         assert (public / path / "data" / "fulltext.pdf").is_file()
         xml = (public / path / "jpcoar20.xml").read_text(encoding="utf-8")
         assert f"{BASE_URL}/{path}/ro-crate-preview.html" in xml
         assert f"{BASE_URL}/{path}/data/fulltext.pdf" in xml
         show = (public / path / "ro-crate-preview.html").read_text(encoding="utf-8")
         assert f"{BASE_URL}/{path}/data/fulltext.pdf" in show
-    # コレクションの外には出力しない
-    assert not (public / "2").exists()
-    assert not (public / "_kiyo").exists()
+    assert sorted(p.name for p in public.iterdir() if p.is_dir()) == [
+        ".well-known",
+        *ENTRY_IDS,
+        "collections",
+        "images",
+    ]
+    # コレクションのフォルダには、一覧ページのみを出力する
+    collections_dir = public / "collections"
+    assert sorted(
+        p.relative_to(collections_dir).as_posix()
+        for p in collections_dir.rglob("*")
+        if p.is_file()
+    ) == ["index.html", "kiyo/index.html", "kiyo/vol1/index.html"]
 
 
 def test_html_links(project):
@@ -87,7 +97,7 @@ def test_html_links(project):
     result = generate()
     assert result.exit_code == 0, result.output
     pages = list((project / "public").rglob("*.html"))
-    assert len(pages) == 7
+    assert len(pages) == 8
     entry_links = set()
     for page in pages:
         tree = lxml_html.parse(str(page))
@@ -101,33 +111,26 @@ def test_html_links(project):
     assert len(entry_links) == 3
 
 
-def test_collection_url_is_quoted(project):
-    (project / "work" / "_kiyo").rename(project / "work" / "_紀要")
-    assert generate().exit_code == 0
-    xml = (project / "public/紀要/2/jpcoar20.xml").read_text(encoding="utf-8")
-    assert f"{BASE_URL}/%E7%B4%80%E8%A6%81/2/ro-crate-preview.html" in xml
-
-
 def test_generate_iiif_manifest(project):
     from PIL import Image
 
     Image.new("RGB", (10, 20)).save(project / "work/_kiyo/2_article/page1.png")
     assert generate().exit_code == 0
-    manifest = (project / "public/kiyo/2/manifest.json").read_text(encoding="utf-8")
-    assert f"{BASE_URL}/kiyo/2/manifest.json" in manifest
+    manifest = (project / "public/2/manifest.json").read_text(encoding="utf-8")
+    assert f"{BASE_URL}/2/manifest.json" in manifest
 
 
 def test_only_first_underscore_is_removed(empty_project):
     add_entry(empty_project, "work/__my_collection/1_article")
     assert generate().exit_code == 0
-    assert (empty_project / "public/_my_collection/1/jpcoar20.xml").is_file()
+    assert (empty_project / "public/collections/_my_collection/index.html").is_file()
 
 
 def test_empty_collection(empty_project):
     (empty_project / "work/_kiyo/_vol1").mkdir(parents=True)
     result = generate()
     assert result.exit_code == 0, result.output
-    assert (empty_project / "public/kiyo/vol1").is_dir()
+    assert (empty_project / "public/collections/kiyo/vol1").is_dir()
 
 
 @pytest.mark.parametrize("path", ["work/kiyo", "work/_kiyo/vol1", "work/１_article"])
@@ -140,21 +143,22 @@ def test_invalid_directory_name(project, path):
     assert not (project / "public" / "1").exists()
 
 
-@pytest.mark.parametrize("name", ["_", "_.hidden", "_images", "_1"])
+@pytest.mark.parametrize("name", ["_", "_.hidden", "_kiyo/_"])
 def test_invalid_collection_name(project, name):
     (project / "work" / name).mkdir()
     result = generate()
     assert result.exit_code == 1
-    assert f"エラー: コレクションのフォルダ {name} の" in result.output
+    assert f"エラー: コレクションのフォルダ {Path(name).name} の" in result.output
     assert not (project / "public" / "1").exists()
 
 
 def test_numeric_collection_name(empty_project):
-    """同じ番号の資料がなければ、年などの数字のコレクション名も使用できる"""
+    """年などの数字のコレクション名も使用できる。コレクションの外の登録番号とは重複しない"""
     add_entry(empty_project, "work/_2024/1_article")
+    add_entry(empty_project, "work/2024_article")
     result = generate()
     assert result.exit_code == 0, result.output
-    assert (empty_project / "public/2024/1/jpcoar20.xml").is_file()
+    assert (empty_project / "public/collections/2024/index.html").is_file()
 
 
 def test_duplicate_entry_id_in_collections(project):
@@ -177,42 +181,45 @@ def test_resourcesync(project):
     public = project / "public"
     rl = ResourceList()
     rl.parse(str_data=(public / "resourcelist.xml").read_text(encoding="utf-8"))
-    assert [r.uri for r in rl] == [f"{BASE_URL}/{p}/jpcoar20.xml" for p in ENTRY_PATHS]
+    assert [r.uri for r in rl] == [f"{BASE_URL}/{p}/jpcoar20.xml" for p in ENTRY_IDS]
     cl = ChangeList()
     cl.parse(str_data=(public / "changelist.xml").read_text(encoding="utf-8"))
     assert {(r.uri, r.change) for r in cl} == {
-        *((f"{BASE_URL}/{p}/jpcoar20.xml", "updated") for p in ENTRY_PATHS),
-        (f"{BASE_URL}/kiyo/4/jpcoar20.xml", "deleted"),
+        *((f"{BASE_URL}/{p}/jpcoar20.xml", "updated") for p in ENTRY_IDS),
+        (f"{BASE_URL}/4/jpcoar20.xml", "deleted"),
     }
 
 
-def test_leftover_after_move(project):
-    """資料やコレクションを移動すると、公開用のフォルダに残った移動前のフォルダを警告する"""
+def test_move_between_collections(project):
+    """資料を移動してもURLは変わらない。work フォルダにないコレクションのフォルダは警告する"""
     assert generate().exit_code == 0
     shutil.move(project / "work/_kiyo/2_article", project / "work/2_article")
     shutil.move(project / "work/_kiyo/_vol1", project / "archive/_vol1")
     result = generate()
     assert result.exit_code == 0, result.output
-    assert "資料のフォルダ public/kiyo/2 があります" in result.output
-    assert "資料のフォルダ public/kiyo/vol1 があります" in result.output
-    result = runner.invoke(app, ["verify"])
-    assert "public/kiyo/2 があります" in result.output
+    message = "コレクションのフォルダ public/collections/kiyo/vol1 があります"
+    assert message in result.output
+    # 取り下げた資料は、これまでと同じく警告する
+    assert "資料のフォルダ public/3 があります" in result.output
+    assert "public/2 があります" not in result.output
+    assert message in runner.invoke(app, ["verify"]).output
+    assert message not in runner.invoke(app, ["verify", "--entry", "1"]).output
 
 
 def test_verify(project):
     assert generate().exit_code == 0
     assert runner.invoke(app, ["verify"]).exit_code == 0
-    (project / "public/kiyo/2/data/fulltext.pdf").write_bytes(b"%PDX")
+    (project / "public/2/data/fulltext.pdf").write_bytes(b"%PDX")
     (project / "work/_kiyo/_vol1/3_article/fulltext.pdf").unlink()
     result = runner.invoke(app, ["verify"])
     assert result.exit_code == 1
-    assert "資料 kiyo/2 の公開用のファイル data/fulltext.pdf" in result.output
+    assert "資料 2 の公開用のファイル data/fulltext.pdf" in result.output
     assert "資料 work/_kiyo/_vol1/3_article のファイル fulltext.pdf" in result.output
     # --entry では登録番号で指定する
     assert runner.invoke(app, ["verify", "--entry", "1"]).exit_code == 0
     files = verify.public_files(project / "public", {"2"})
     assert files
-    assert all(file.is_relative_to(project / "public/kiyo/2") for file in files)
+    assert all(file.is_relative_to(project / "public/2") for file in files)
 
 
 def test_check_expired_embargo(project):
@@ -226,22 +233,6 @@ def test_check_expired_embargo(project):
         yaml.dump(entry, f)
     result = runner.invoke(app, ["check-expired-embargo"])
     assert "_kiyo/2_article/jpcoar20.yaml" in result.output
-
-
-def test_public_metadata_files(project):
-    """validate コマンドは、コレクションの資料のXMLファイルもチェックする"""
-    assert generate().exit_code == 0
-    public = project / "public"
-    assert public_metadata_files(public, "jpcoar20.xml") == [
-        public / path / "jpcoar20.xml" for path in ENTRY_PATHS
-    ]
-    # 資料のファイルの名前が同じでも対象としない
-    (public / "1/jalc.xml").unlink(missing_ok=True)
-    (public / "1/data/jalc.xml").write_text("<root/>")
-    assert not any(
-        file.is_relative_to(public / "1")
-        for file in public_metadata_files(public, "jalc.xml")
-    )
 
 
 def test_import_skips_entry_in_collection(project):
@@ -269,35 +260,44 @@ def test_collection_index_pages(project):
     public = project / "public"
 
     top = page_links(public / "index.html")
-    assert top["kiyo/index.html"] == "kiyo"
+    assert top["collections/kiyo/index.html"] == "kiyo"
     # トップページには最上位のコレクションのみを表示する
-    assert "kiyo/vol1/index.html" not in top
+    assert "collections/kiyo/vol1/index.html" not in top
 
     # 直下のコレクションと資料のみを表示する
-    kiyo = page_links(public / "kiyo/index.html")
+    kiyo = page_links(public / "collections/kiyo/index.html")
     assert kiyo["vol1/index.html"] == "vol1"
     assert [link for link in kiyo if link.endswith("preview.html")] == [
-        "2/ro-crate-preview.html"
+        "../../2/ro-crate-preview.html"
     ]
-    assert "../index.html" in kiyo
+    assert kiyo["../../index.html"] == "トップページ"
+    assert kiyo["../index.html"] == "コレクションの一覧"
 
-    vol1 = page_links(public / "kiyo/vol1/index.html")
+    # 最上位のコレクションの一覧ページ
+    collections = page_links(public / "collections/index.html")
+    assert collections["kiyo/index.html"] == "kiyo"
+    assert "kiyo/vol1/index.html" not in collections
+    assert collections["../index.html"] == "トップページ"
+
+    vol1 = page_links(public / "collections/kiyo/vol1/index.html")
     assert [link for link in vol1 if link.endswith("preview.html")] == [
-        "3/ro-crate-preview.html"
+        "../../../3/ro-crate-preview.html"
     ]
     assert vol1["../index.html"] == "kiyo"
-    assert vol1["../../index.html"] == "トップページ"
+    assert vol1["../../../index.html"] == "トップページ"
 
     # 詳細画面からコレクションの一覧ページへのリンク
-    show = page_links(public / "kiyo/vol1/3/ro-crate-preview.html")
-    assert show["../index.html"] == "vol1"
-    assert show["../../../index.html"] == "トップページ"
+    show = page_links(public / "3/ro-crate-preview.html")
+    assert show["../collections/kiyo/vol1/index.html"] == "vol1"
+    assert show["../index.html"] == "トップページ"
 
 
 def test_empty_collection_index_page(empty_project):
     (empty_project / "work/_kiyo").mkdir()
     assert generate().exit_code == 0
-    page = (empty_project / "public/kiyo/index.html").read_text(encoding="utf-8")
+    page = (empty_project / "public/collections/kiyo/index.html").read_text(
+        encoding="utf-8"
+    )
     assert "このコレクションに直接登録されている資料はありません" in page
 
 
@@ -306,14 +306,17 @@ def test_no_collections(empty_project):
     assert generate().exit_code == 0
     page = (empty_project / "public/index.html").read_text(encoding="utf-8")
     assert "コレクション" not in page
+    assert not (empty_project / "public/collections").exists()
 
 
 def test_templates_without_collection_page(project):
     """templates フォルダに collection.j2 がなければ、Toguraに含まれるものを使用する"""
     (project / "templates" / "collection.j2").unlink()
+    (project / "templates" / "collections.j2").unlink()
     result = generate()
     assert result.exit_code == 0, result.output
-    assert (project / "public/kiyo/index.html").is_file()
+    assert (project / "public/collections/index.html").is_file()
+    assert (project / "public/collections/kiyo/index.html").is_file()
 
 
 def test_collection_index_pagination(empty_project):
@@ -325,10 +328,10 @@ def test_collection_index_pagination(empty_project):
     html.generate(empty_project / "work", public, BASE_URL, per_page=2)
 
     names = ["index.html", "index2.html", "index3.html"]
-    assert sorted(p.name for p in (public / "kiyo").glob("*.html")) == names
-    pages = [page_links(public / "kiyo" / name) for name in names]
+    assert sorted(p.name for p in (public / "collections/kiyo").glob("*.html")) == names
+    pages = [page_links(public / "collections/kiyo" / name) for name in names]
     entry_ids = [
-        [link.split("/")[0] for link in page if link.endswith("preview.html")]
+        [link.split("/")[-2] for link in page if link.endswith("preview.html")]
         for page in pages
     ]
     assert entry_ids == [["5", "4"], ["3", "2"], ["1"]]
@@ -342,7 +345,22 @@ def test_collection_index_pagination(empty_project):
         ("index.html", "index3.html"),
         ("index2.html", None),
     ]
-    second = (public / "kiyo/index2.html").read_text(encoding="utf-8")
+    second = (public / "collections/kiyo/index2.html").read_text(encoding="utf-8")
     assert "5件中3件目から4件目までの登録を表示しています。" in second
     # 1ページに収まる場合は分けない
-    assert [p.name for p in (public / "kiyo/vol1").glob("*.html")] == ["index.html"]
+    assert [p.name for p in (public / "collections/kiyo/vol1").glob("*.html")] == [
+        "index.html"
+    ]
+
+
+def test_leftover_removed_collection(project):
+    """最上位のコレクションを work フォルダから削除すると、公開用のフォルダに残ったフォルダを警告する"""
+    assert generate().exit_code == 0
+    shutil.move(project / "work/_kiyo", project / "archive/_kiyo")
+    result = generate()
+    assert result.exit_code == 0, result.output
+    assert "コレクションのフォルダ public/collections/kiyo があります" in result.output
+    assert "public/collections があります" not in result.output
+    # 一覧ページには、削除したコレクションへのリンクを残さない
+    links = page_links(project / "public/collections/index.html")
+    assert "kiyo/index.html" not in links

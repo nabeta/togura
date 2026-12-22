@@ -8,7 +8,7 @@
   </p>
 {% endmacro %}
 
-{# 一覧ページの資料一覧。entry.pathはトップページからの相対パスで、コレクションの資料では「コレクション名/登録番号」になる #}
+{# 一覧ページの資料一覧。entry.pathは一覧ページから資料のフォルダへの相対パスで、コレクションの一覧ページでのみ指定する #}
 {% macro entry_list(entries) %}
   <ul>
     {% for entry in entries %}

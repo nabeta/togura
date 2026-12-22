@@ -2,11 +2,14 @@ import datetime
 import hashlib
 import os
 from pathlib import Path
-from urllib.parse import quote, urljoin
+from urllib.parse import urljoin
 
 from resync import CapabilityList, ChangeList, Resource, ResourceList, SourceDescription
 
 from togura import collection
+
+# 公開用のフォルダのうち、資料のフォルダではないもの
+NON_ENTRY_DIRS = {".keep", ".well-known", "images", collection.COLLECTIONS_DIR}
 
 
 def generate(output_dir, trash_dir, base_url, data_dir=None, date_from=None):
@@ -57,17 +60,14 @@ def file_metadata(path) -> dict:
     return {"length": path.stat().st_size, "sha256": digest}
 
 
-def entry_xml_path(output_dir, entry_path) -> Path:
-    """公開用のフォルダの資料のJPCOARスキーマのXMLファイルのパス
-
-    entry_path は公開用のフォルダからの相対パス。コレクションの資料では「コレクション名/登録番号」になる
-    """
-    return Path(output_dir) / entry_path / "jpcoar20.xml"
+def entry_xml_path(output_dir, entry_id) -> Path:
+    """公開用のフォルダの資料のJPCOARスキーマのXMLファイルのパス"""
+    return Path(output_dir) / entry_id / "jpcoar20.xml"
 
 
-def entry_url(base_url, entry_path):
+def entry_url(base_url, entry_id):
     """資料のJPCOARスキーマのXMLファイルのURL"""
-    return urljoin(base_url, f"{quote(entry_path)}/jpcoar20.xml")
+    return urljoin(base_url, f"{entry_id}/jpcoar20.xml")
 
 
 def resource_list(output_dir, base_url):
@@ -76,11 +76,13 @@ def resource_list(output_dir, base_url):
     各ファイルの大きさとSHA-256のハッシュ値も出力する
     """
     rl = ResourceList()
-    for entry_path in collection.public_entry_paths(output_dir):
-        xml_path = entry_xml_path(output_dir, entry_path)
+    for entry_dir in sorted(output_dir.iterdir()):
+        if not entry_dir.is_dir() or entry_dir.name in NON_ENTRY_DIRS:
+            continue
+        xml_path = entry_xml_path(output_dir, entry_dir.name)
         rl.add(
             Resource(
-                entry_url(base_url, entry_path),
+                entry_url(base_url, entry_dir.name),
                 lastmod=mtime(xml_path).isoformat(),
                 **file_metadata(xml_path),
             )
@@ -118,19 +120,16 @@ def change_list(data_dir, trash_dir, base_url, date_from, now, output_dir=None):
     cl.md_from = md_from.isoformat()
     cl.md_until = now.isoformat()
     # 変更は日時の古い順に並べる
-    for changed_at, uri, change, entry_path in sorted(changes):
+    for changed_at, uri, change, entry_id in sorted(changes):
         metadata = {}
         if change == "updated" and output_dir is not None:
-            metadata = file_metadata(entry_xml_path(output_dir, entry_path))
+            metadata = file_metadata(entry_xml_path(output_dir, entry_id))
         cl.add(Resource(uri, lastmod=changed_at.isoformat(), change=change, **metadata))
     return cl
 
 
 def entry_changes(entries_dir, base_url, change):
-    """資料のフォルダごとの (変更日時, URL, 変更の種類, 公開用のフォルダからの相対パス) の一覧
-
-    コレクションの資料のURLは、entries_dir の中のコレクションのフォルダの階層から求める
-    """
+    """資料のフォルダごとの (変更日時, URL, 変更の種類, 登録番号) の一覧。コレクションの中の資料も含む"""
     if not entries_dir.is_dir():
         return []
     changes = []
@@ -138,8 +137,8 @@ def entry_changes(entries_dir, base_url, change):
         yaml_path = entry_dir / "jpcoar20.yaml"
         if not yaml_path.is_file():
             continue
-        entry_path = collection.public_path(entry_dir, entries_dir)
+        entry_id = collection.entry_id_of(entry_dir)
         changes.append(
-            (mtime(yaml_path), entry_url(base_url, entry_path), change, entry_path)
+            (mtime(yaml_path), entry_url(base_url, entry_id), change, entry_id)
         )
     return changes
