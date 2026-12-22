@@ -61,6 +61,8 @@ PACKAGE_DIR = Path(__file__).parent
 PROJECT_DIRS = ["archive", "checksums", "public/.well-known", "schema", "trash", "work"]
 # setup でパッケージからコピーするディレクトリ
 PROJECT_COPY_DIRS = ["samples", "templates", ".vscode"]
+# setup --update-templates で、更新前のテンプレートを保存するフォルダ
+TEMPLATES_BACKUP_DIR = "templates_backup"
 
 DEFAULT_ORGANIZATION = "鳥座大学"
 DEFAULT_BASE_URL = "https://togura.example.jp"
@@ -80,6 +82,37 @@ def copy_missing_files(source: Path, dest: Path) -> None:
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(file, target)
+
+
+def update_template_files(project_dir: Path) -> tuple[list[str], Path | None]:
+    """templates フォルダのテンプレートを、パッケージに含まれるテンプレートに更新する
+
+    内容の異なるファイルのみを、templates_backup/<日時> フォルダにバックアップしてから置き換える。
+    ロゴなどの画像ファイル（images フォルダ）と、パッケージにないファイル（head_custom.html など）は
+    変更しない。更新したファイル名の一覧と、バックアップのフォルダを返す
+    """
+    source_dir = PACKAGE_DIR / "templates"
+    templates_dir = project_dir / "templates"
+    outdated = [
+        source.name
+        for source in sorted(source_dir.iterdir())
+        if source.is_file()
+        and (templates_dir / source.name).is_file()
+        and (templates_dir / source.name).read_bytes() != source.read_bytes()
+    ]
+    if not outdated:
+        return [], None
+
+    # 以前のバックアップを上書きしないよう、フォルダがすでにある場合はエラーにする
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
+    backup_dir = project_dir / TEMPLATES_BACKUP_DIR / timestamp
+    backup_dir.mkdir(parents=True)
+    # すべてのファイルのバックアップが終わってから置き換える
+    for name in outdated:
+        shutil.copy2(templates_dir / name, backup_dir / name)
+    for name in outdated:
+        shutil.copyfile(source_dir / name, templates_dir / name)
+    return outdated, backup_dir
 
 
 def create_project_files(project_dir: Path) -> None:
@@ -138,14 +171,38 @@ def setup(
             help="設定ファイル（config.yaml）の作成を行わず、フォルダとファイルのみを作成する",
         ),
     ] = False,
+    update_templates: Annotated[
+        bool,
+        typer.Option(
+            "--update-templates",
+            help="templates フォルダのテンプレートをバックアップして、最新のものに更新する。設定ファイルの作成は行わない",
+        ),
+    ] = False,
 ):
     """
     Toguraのフォルダを作成し、初期設定を行います。
 
     何度実行しても、作成済みのフォルダ・ファイルは変更しません。設定ファイルが
     すでにある場合は、設定済みの値を初期値とします。
+
+    --update-templates を指定した場合のみ、作成済みのテンプレートを更新します。
     """
     create_project_files(dir_name)
+
+    # テンプレートの更新のみを行う場合は、質問をせずに終了する
+    if update_templates:
+        updated, backup_dir = update_template_files(dir_name)
+        if not updated:
+            typer.echo("テンプレートはすべて最新です。")
+            return
+        typer.echo(f"{len(updated)}件のテンプレートを更新しました。")
+        for name in updated:
+            typer.echo(f"  {name}")
+        typer.echo(
+            f"更新前のテンプレートは {backup_dir} に保存しました。"
+            "テンプレートを編集していた場合は、編集内容を更新後のテンプレートに反映してください。"
+        )
+        return
 
     # 設定ファイルの作成を行わない場合は、質問をせずに終了する
     if skip_config:
