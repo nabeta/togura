@@ -17,6 +17,7 @@ from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
 from togura import (
+    collection,
     fixity,
     html,
     iiif,
@@ -27,6 +28,7 @@ from togura import (
     ro_crate,
     verify,
 )
+from togura.collection import entry_id_of
 from togura.config import Config, write_config
 
 __version__ = metadata.version("togura")
@@ -211,26 +213,30 @@ def setup(
     typer.echo(f"Toguraの初期設定が完了しました。設定ファイル: {config_path}")
 
 
-def entry_id_of(path: Path) -> str:
-    """資料のフォルダ名から登録番号を取り出す。フォルダ名は「登録番号_任意の文字列」"""
-    return path.name.split("_")[0]
-
-
-def check_work_files(paths: list[Path]) -> None:
-    """work フォルダにフォルダ以外のファイルがあれば、エラーを表示して終了する"""
+def check_work_files(paths: list[Path], data_dir: Path) -> None:
+    """work フォルダとコレクションのフォルダにフォルダ以外のファイルがあれば、エラーを表示して終了する"""
     files = [path for path in paths if not path.is_dir()]
     if files:
         for path in files:
             typer.echo(
-                f"エラー: work フォルダにファイル {path.name} があります。資料のファイルは資料ごとのフォルダの中に保存してください。",
+                f"エラー: work フォルダにファイル {path.relative_to(data_dir).as_posix()} があります。資料のファイルは資料ごとのフォルダの中に保存してください。",
                 err=True,
             )
         raise typer.Exit(code=1)
 
 
 def check_entry_ids(paths: list[Path]) -> None:
-    """登録番号の書式と重複を確認し、問題があればエラーを表示して終了する"""
+    """登録番号の書式と重複を確認し、問題があればエラーを表示して終了する
+
+    登録番号は、コレクションが異なる場合も重複できない（チェックサムの記録などを登録番号で管理するため）
+    """
     for path in paths:
+        if not re.match(r"[0-9]", path.name):
+            exit_with_error(
+                f"フォルダ {path.name} の名前の書式が正しくありません。"
+                "資料のフォルダの名前は半角の数字（登録番号）で、コレクションのフォルダの名前は _ （アンダースコア）で始めてください。",
+                path,
+            )
         entry_id = entry_id_of(path)
         if not re.fullmatch(r"[0-9]+", entry_id):
             typer.echo(
@@ -247,6 +253,31 @@ def check_entry_ids(paths: list[Path]) -> None:
                 err=True,
             )
             raise typer.Exit(code=1)
+
+
+def check_collections(
+    collections: list[Path], entry_paths: list[Path], data_dir: Path
+) -> None:
+    """コレクションのフォルダの名前を確認し、公開用のフォルダを作成できなければエラーを表示して終了する"""
+    used = {collection.public_path(path, data_dir) for path in entry_paths}
+    for path in collections:
+        name = collection.public_name(path)
+        if not name or name.startswith("."):
+            exit_with_error(
+                f"コレクションのフォルダ {path.name} の名前が正しくありません。_ のあとに . 以外の文字で始まる名前を入力してください。",
+                path,
+            )
+        public_path = collection.public_path(path, data_dir)
+        if public_path in collection.NON_ENTRY_DIRS:
+            exit_with_error(
+                f"コレクションのフォルダ {path.name} の名前は使用できません。公開用のフォルダの {public_path} フォルダは、Toguraが使用します。",
+                path,
+            )
+        if public_path in used:
+            exit_with_error(
+                f"コレクションのフォルダ {path.name} の公開用のフォルダ public/{public_path} が、同じ番号の資料のフォルダと重複しています。別の名前を使用してください。",
+                path,
+            )
 
 
 def warn_leading_zero_dirs(paths: list[Path]) -> None:
@@ -386,22 +417,26 @@ def generate_entry_files(path: Path, entry: dict, output_dir: Path, base_url: st
         raise typer.Exit(code=1) from e
 
 
-def warn_leftover_output(output_dir: Path, entries: list[tuple[Path, dict]]) -> None:
+def warn_leftover_output(
+    output_dir: Path, entry_paths: set[str], collection_paths: set[str]
+) -> None:
     """work フォルダから削除したあとも公開用のフォルダに残っているファイル・資料のフォルダがあれば、警告を表示する
 
-    公開用のフォルダのファイルは削除しない
+    公開用のフォルダのファイルは削除しない。entry_paths・collection_paths は、work フォルダにある
+    資料・コレクションの、公開用のフォルダからの相対パス
     """
-    entry_ids = {entry["id"] for _, entry in entries}
-    for entry_id in sorted(entry_ids):
-        for name in verify.leftover_data_files(output_dir, entry_id):
+    for entry_path in sorted(entry_paths):
+        for name in verify.leftover_data_files(output_dir, entry_path):
             typer.echo(
-                f"警告: 公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
+                f"警告: 公開用のフォルダに、work フォルダにないファイル public/{entry_path}/{name} があります。"
                 "公開を取りやめる場合は、このファイルを削除し、Webサーバからも削除してください。",
                 err=True,
             )
-    for entry_id in verify.leftover_entry_dirs(output_dir, entry_ids):
+    for leftover in verify.leftover_entry_dirs(
+        output_dir, entry_paths, collection_paths
+    ):
         typer.echo(
-            f"警告: 公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
+            f"警告: 公開用のフォルダに、work フォルダにない資料のフォルダ public/{leftover} があります。"
             "資料を取り下げた場合は、このフォルダを削除し、Webサーバからも削除してください。"
             "削除するまで、ResourceSyncのリソースリストにも含まれます。",
             err=True,
@@ -445,10 +480,13 @@ def generate(
     base_url = Config().base_url
 
     # .DS_Store などの隠しファイルは対象外とする（html.generate と同じ）
-    paths = sorted(path for path in data_dir.glob("*") if not path.name.startswith("."))
+    all_paths = collection.walk(data_dir)
+    collections = [path for path in all_paths if collection.is_collection(path)]
+    paths = [path for path in all_paths if not collection.is_collection(path)]
     # 出力を始める前に、work フォルダの中身、すべての資料の登録番号とメタデータを確認する
-    check_work_files(paths)
+    check_work_files(paths, data_dir)
     check_entry_ids(paths)
+    check_collections(collections, paths, data_dir)
     warn_leading_zero_dirs(paths)
     entries = load_entries(paths)
     # 資料のファイルが破損・変更・削除されていないか確認する
@@ -457,11 +495,26 @@ def generate(
     except ValueError as e:
         exit_with_error(str(e))
 
+    # コレクションのフォルダを作成する。資料のないコレクションも作成する
+    collection_paths = {collection.public_path(path, data_dir) for path in collections}
+    for collection_path in collection_paths:
+        (output_dir / collection_path).mkdir(parents=True, exist_ok=True)
+
     copy_errors = []
+    entry_paths = set()
     for path, entry in entries:
-        generate_entry_files(path, entry, output_dir, base_url)
+        entry_path = collection.public_path(path, data_dir)
+        entry_paths.add(entry_path)
+        # コレクションの資料は、コレクションのフォルダに出力する
+        parent = collection.parent_path(entry_path)
+        generate_entry_files(
+            path,
+            entry,
+            output_dir / parent,
+            collection.collection_url(base_url, parent),
+        )
         # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
-        copy_errors += verify.check_entry_output(output_dir, entry["id"])
+        copy_errors += verify.check_entry_output(output_dir, entry_path)
     if copy_errors:
         for message in copy_errors:
             typer.echo(f"エラー: {message}", err=True)
@@ -470,7 +523,7 @@ def generate(
             "ディスクの空き容量などを確認して、再度 generate コマンドを実行してください。"
             "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
         )
-    warn_leftover_output(output_dir, entries)
+    warn_leftover_output(output_dir, entry_paths, collection_paths)
 
     html.generate(data_dir, output_dir, base_url)
     # 開始日は実行しているパソコンのタイムゾーンの0時とする
@@ -626,7 +679,10 @@ def check_expired_embargo(
     yaml = YAML()
     yaml.preserve_quotes = True
     today = date.today()
-    for file in sorted(work_path.glob("*/jpcoar20.yaml")):
+    for path in collection.entry_dirs(work_path):
+        file = path / "jpcoar20.yaml"
+        if not file.is_file():
+            continue
         with open(file, encoding="utf-8") as f:
             entry = yaml.load(f)
         if entry.get("access_rights") != "embargoed access":
@@ -812,6 +868,17 @@ def validate_files(files: list[Path], schema_for, format_name: str) -> int:
     return error_count
 
 
+def public_metadata_files(output_dir: Path, name: str) -> list[Path]:
+    """公開用のフォルダの、コレクションの中も含むすべての資料のメタデータのファイル"""
+    if not output_dir.is_dir():
+        return []
+    files = [
+        output_dir / entry_path / name
+        for entry_path in collection.public_entry_paths(output_dir)
+    ]
+    return [file for file in files if file.is_file()]
+
+
 @app.command()
 def validate(
     format: Annotated[ValidateFormat, typer.Argument(help="メタデータのフォーマット")],
@@ -823,11 +890,11 @@ def validate(
     match format:
         case ValidateFormat.jpcoar20_xml:
             format_name = "JPCOARスキーマXMLファイル"
-            files = sorted(output_dir.glob("*/jpcoar20.xml"))
+            files = public_metadata_files(output_dir, "jpcoar20.xml")
             load_schema = load_jpcoar_schema
         case ValidateFormat.jalc_xml:
             format_name = "JaLC XMLファイル"
-            files = sorted(output_dir.glob("*/jalc.xml"))
+            files = public_metadata_files(output_dir, "jalc.xml")
             load_schema = load_jalc_schema
 
     # チェックするファイルがなければ、XSDを読み込まずに終了する

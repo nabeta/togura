@@ -1,0 +1,52 @@
+{% extends "base.j2" %}
+{% import "macros.j2" as m %}
+
+{# コレクションの資料の一覧。collections は直下のコレクション、entries は直下の資料で、リンクはこのページからの相対パス。 #}
+{# previous_page・next_page は前後のページのファイル名で、なければ none #}
+{% set first = (page - 1) * per_page + 1 %}
+{% set last = first + entries|length - 1 %}
+
+{% block title %}{{ name }} | {{ site_name }}{% endblock %}
+
+{% block content %}
+  {{ m.site_header(site_name, root) }}
+
+  <h1>{{ name }}</h1>
+
+  {% if collections %}
+    <h2>コレクション</h2>
+    <ul>
+      {% for collection in collections %}
+        <li><a href="{{ collection|urlencode }}/index.html">{{ collection }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  <h2>収録資料の一覧</h2>
+
+  {% if entries %}
+    {% if total_pages > 1 %}
+      <p>{{ total_entries }}件中{{ first }}件目から{{ last }}件目までの登録を表示しています。</p>
+    {% endif %}
+    {{ m.entry_list(entries) }}
+  {% else %}
+    <p>このコレクションに直接登録されている資料はありません。</p>
+  {% endif %}
+
+  <div>
+    <a href="{{ root }}/index.html">トップページ</a>
+    {% if parent_name %}
+      <a href="../index.html">{{ parent_name }}</a>
+    {% endif %}
+    {% if previous_page %}
+      <a href="{{ previous_page }}">前のページ</a>
+    {% endif %}
+    {% if next_page %}
+      <a href="{{ next_page }}">次のページ</a>
+    {% endif %}
+  </div>
+
+  {% call m.last_updated(now) %}
+    <a href="{{ root }}/resourcelist.xml">ResourceSync XML</a>
+  {% endcall %}
+{% endblock %}

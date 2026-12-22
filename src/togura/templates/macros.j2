@@ -8,13 +8,13 @@
   </p>
 {% endmacro %}
 
-{# 一覧ページの資料一覧 #}
+{# 一覧ページの資料一覧。entry.pathはトップページからの相対パスで、コレクションの資料では「コレクション名/登録番号」になる #}
 {% macro entry_list(entries) %}
   <ul>
     {% for entry in entries %}
       <li>
         {# リンクの先頭に空白が入らないよう、登録番号の前の空白を削除する #}
-        <a href="{{ entry.id }}/ro-crate-preview.html">
+        <a href="{{ (entry.path or entry.id)|urlencode }}/ro-crate-preview.html">
           {{- entry.id }}
           [{{ entry.type }}]
           {% for creator in entry.creator %}

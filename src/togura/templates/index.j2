@@ -15,6 +15,15 @@
     {% endfor %}
   </div>
 
+  {% if collections %}
+    <h2>コレクション</h2>
+    <ul>
+      {% for collection in collections %}
+        <li><a href="{{ collection|urlencode }}/index.html">{{ collection }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
   <h2>最近の登録</h2>
 
   {{ m.entry_list(entries) }}
