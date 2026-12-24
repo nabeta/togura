@@ -33,20 +33,22 @@ def check_length(text, max_length, label, lang=None):
         )
 
 
-def generate(data_dir, output_dir, base_url):
-    entry_id = os.path.basename(data_dir).split("_")[0]
-    yaml = YAML()
+def generate(data_dir, output_dir, base_url, entry=None, config=None):
+    """JaLC XMLを出力する。ID登録が記述されていない資料では出力しない
 
-    # メタデータYAMLファイルを開く
-    with open(f"{data_dir}/jpcoar20.yaml", encoding="utf-8") as file:
-        entry = yaml.load(file)
+    entry は読み込み済みのメタデータ、config は読み込み済みの設定。省略した場合は、
+    data_dir の jpcoar20.yaml と、実行時のフォルダの設定ファイルを読み込む
+    """
+    entry_id = os.path.basename(data_dir).split("_")[0]
+    if entry is None:
+        with open(f"{data_dir}/jpcoar20.yaml", encoding="utf-8") as file:
+            entry = YAML().load(file)
 
     # ID登録が記述されていなければ処理を終了する
     if entry.get("identifier_registration") is None:
         return
 
-    # 設定ファイルは実行時のフォルダから読み込む
-    conf = Config()
+    conf = config if config is not None else Config()
 
     root = ET.Element("root")
     head = ET.SubElement(root, "head")

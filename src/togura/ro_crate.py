@@ -21,13 +21,15 @@ logger = getLogger(__name__)
 logger.setLevel(DEBUG)
 
 
-def generate(data_dir, output_dir, root):
-    """RO-Crateのディレクトリを出力する"""
-    entry_id = os.path.basename(data_dir).split("_")[0]
-    yaml = YAML()
+def generate(data_dir, output_dir, root, entry=None):
+    """RO-Crateのディレクトリを出力する
 
-    with open(f"{data_dir}/jpcoar20.yaml", encoding="utf-8") as file:
-        entry = yaml.load(file)
+    entry は読み込み済みのメタデータ。省略した場合は、data_dir の jpcoar20.yaml を読み込む
+    """
+    entry_id = os.path.basename(data_dir).split("_")[0]
+    if entry is None:
+        with open(f"{data_dir}/jpcoar20.yaml", encoding="utf-8") as file:
+            entry = YAML().load(file)
 
     crate = ROCrate(gen_preview=False)
     crate.name = entry["title"][0]["title"]

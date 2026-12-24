@@ -1,6 +1,7 @@
 import hashlib
 import os
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,40 @@ def test_generate(project):
         assert (project / "public" / name).is_file()
     # 画像ファイルのない資料には、IIIFマニフェストを出力しない
     assert not (project / "public" / "1" / "manifest.json").exists()
+
+
+def test_generate_reads_each_yaml_once(project, monkeypatch):
+    """YAMLの読み込みには時間がかかるため、メタデータは1回だけ、設定ファイルは資料ごとに読み込まない"""
+    yaml = YAML()
+    for number in [1, 2]:
+        yaml_path = add_work(project, f"{number}_bulletin") / "jpcoar20.yaml"
+        with open(yaml_path, encoding="utf-8") as f:
+            entry = yaml.load(f)
+        # JaLC XMLを出力する資料では、設定ファイルのサイトIDも使用する
+        entry["identifier_registration"] = {
+            "identifier": f"10.5555/{number}",
+            "identifier_type": "JaLC",
+        }
+        with open(yaml_path, "w", encoding="utf-8") as f:
+            yaml.dump(entry, f)
+
+    loaded = Counter()
+    original = YAML.load
+
+    def load(self, stream):
+        loaded[Path(stream.name).relative_to(project).as_posix()] += 1
+        return original(self, stream)
+
+    monkeypatch.setattr(YAML, "load", load)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert (project / "public" / "2" / "jalc.xml").is_file()
+    assert loaded == {
+        "work/1_bulletin/jpcoar20.yaml": 1,
+        "work/2_bulletin/jpcoar20.yaml": 1,
+        # 設定ファイルは、generate コマンドと html.generate で読み込む
+        "config.yaml": 2,
+    }
 
 
 def test_generate_iiif_manifest(project):
@@ -517,8 +552,8 @@ def test_generate_stops_when_copy_is_corrupted(project, monkeypatch):
     (work / "fulltext.pdf").write_bytes(b"%PDF original")
     original = cli.generate_entry_files
 
-    def generate_and_corrupt(path, entry, output_dir, base_url):
-        original(path, entry, output_dir, base_url)
+    def generate_and_corrupt(path, entry, output_dir, config):
+        original(path, entry, output_dir, config)
         (output_dir / entry["id"] / "data" / "fulltext.pdf").write_bytes(
             b"%PDF corrupt!"
         )
