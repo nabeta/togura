@@ -10,7 +10,7 @@ from jinja2 import Environment, FileSystemLoader
 from more_itertools import chunked
 from ruamel.yaml import YAML
 
-from togura import iiif
+from togura import iiif, signposting
 from togura.config import Config
 
 logger = getLogger(__name__)
@@ -155,11 +155,13 @@ def generate(data_dir, output_dir, base_url, per_page=100, loaded_entries=None):
             if (output_dir / entry["id"] / iiif.MANIFEST_FILENAME).is_file()
             else None
         )
+        files = entry_files(path)
         write_html(
             output_dir / entry["id"] / "ro-crate-preview.html",
             env.get_template("show.j2").render(
                 entry=entry,
-                files=entry_files(path),
+                files=files,
+                signposting_links=signposting.links(entry, files, base_url),
                 base_url=base_url,
                 site_name=conf.site_name,
                 mirador_url=conf.mirador_url,

@@ -248,3 +248,10 @@
     {% endfor %}
   {% endif %}
 {% endmacro %}
+
+{# FAIR Signposting（Level 1）のlink要素。linksは属性の一覧 https://signposting.org/FAIR/ #}
+{% macro signposting(links) %}
+  {% for link in links or [] %}
+    <link rel="{{ link.rel }}" href="{{ link.href }}"{% if link.type %} type="{{ link.type }}"{% endif %}{% if link.profile %} profile="{{ link.profile }}"{% endif %}>
+  {% endfor %}
+{% endmacro %}
