@@ -8,7 +8,7 @@ import pytest
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
-from togura import fixity
+from togura import fixity, ro_crate
 from togura.cli import app, create_project_files, warn_leading_zero_dirs
 
 runner = CliRunner()
@@ -103,6 +103,25 @@ def test_generate_reads_each_yaml_once(project, monkeypatch):
         # 設定ファイルは、generate コマンドと html.generate で読み込む
         "config.yaml": 2,
     }
+
+
+def test_generate_hashes_each_file_once(project, monkeypatch):
+    """資料のファイルのチェックサムは1回だけ計算し、公開用のフォルダのコピーは別に計算して確認する"""
+    work = add_work(project, "1_bulletin")
+    (work / "fulltext.pdf").write_bytes(b"%PDF")
+    hashed = Counter()
+    original = fixity.sha256_of
+
+    def sha256_of(path, *args):
+        hashed[str(path)] += 1
+        return original(path, *args)
+
+    monkeypatch.setattr(fixity, "sha256_of", sha256_of)
+    monkeypatch.setattr(ro_crate, "sha256_of", sha256_of)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert hashed[str(work / "fulltext.pdf")] == 1
+    assert hashed[str(project / "public" / "1" / "data" / "fulltext.pdf")] == 1
 
 
 def test_generate_iiif_manifest(project):
@@ -552,8 +571,8 @@ def test_generate_stops_when_copy_is_corrupted(project, monkeypatch):
     (work / "fulltext.pdf").write_bytes(b"%PDF original")
     original = cli.generate_entry_files
 
-    def generate_and_corrupt(path, entry, output_dir, config):
-        original(path, entry, output_dir, config)
+    def generate_and_corrupt(path, entry, output_dir, *args):
+        original(path, entry, output_dir, *args)
         (output_dir / entry["id"] / "data" / "fulltext.pdf").write_bytes(
             b"%PDF corrupt!"
         )
