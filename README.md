@@ -540,9 +540,8 @@ togura verify --dir D:\togura-backup
 
 ```sh
 uv tool upgrade togura
+togura setup --update-templates
 ```
-
-複数のToguraのフォルダを使用している場合、すべてのフォルダで更新後のバージョンが使用されます。
 
 #### `uv venv`でインストールしたToguraからの移行
 
