@@ -346,7 +346,7 @@ def check_checksums(
             "バックアップからファイルを復元してください。\n"
             "ファイルが正しいことを確認した場合や、ファイルを意図して削除した場合は、"
             "以下のコマンドを実行して記録を更新してください。\n"
-            f"uv run togura generate {problem_ids}",
+            f"togura generate {problem_ids}",
             err=True,
         )
         raise typer.Exit(code=1)
@@ -453,7 +453,7 @@ def generate(
 
     if not (Path.cwd() / "config.yaml").is_file():
         exit_with_error(
-            "設定ファイル config.yaml がありません。uv run togura setup コマンドを実行してください。"
+            "設定ファイル config.yaml がありません。togura setup コマンドを実行してください。"
         )
     if not data_dir.is_dir():
         exit_with_error(

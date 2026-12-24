@@ -55,11 +55,18 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
         ```sh
         curl -LsSf https://astral.sh/uv/install.sh | sh
         ```
+1. ターミナルを起動し直して、以下のコマンドでToguraをインストールします。
+    ```sh
+    uv tool install togura
+    ```
+1. 以下のコマンドを実行し、Toguraのバージョンが表示されることを確認します。エラーになる場合は、「[エラーへの対応](#エラーへの対応)」を参照してください。
+    ```sh
+    togura --version
+    ```
 
 ### Toguraの実行準備
 
 1. エクスプローラーなどで、Toguraの登録作業に利用するための空のフォルダを作成します。フォルダの名前はなんでもかまいませんが、半角英数小文字を使用することをおすすめします。以降、このフォルダを「Toguraのフォルダ」と記述します。
-    - OneDriveをお使いの場合、OneDriveの同期の対象になっていない場所（たとえば「ドキュメント」「デスクトップ」以外の場所）にフォルダを作成してください。同期の対象になっている場所にフォルダを作成した場合、Pythonのファイルを同期しようとしてエラーになることがあります。
 1. ターミナルを起動し、作業フォルダをToguraのフォルダに変更します。以下の実行例は、「マイ ドキュメント」フォルダの中に`togura`という名前でToguraのフォルダを作成した場合のものです。
     - Windowsの場合:
         ```powershell
@@ -72,13 +79,9 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
         ```
 
     **以降のToguraのコマンドは、すべて作業フォルダをToguraのフォルダに変更したターミナルで実行します。 ターミナルを起動し直した場合は、上記のコマンドで再度作業フォルダを変更してください。**
-1. ターミナルで以下のコマンドを実行して、Toguraのモジュールをインストールします。もし「uv : 用語 'uv' は、コマンドレット、関数、スクリプト ファイル、または操作可能なプログラムの名前として認識されません。」というエラーが表示された場合、ターミナルを起動し直してください。
-    ```sh
-    uv venv; uv pip install togura
-    ```
 1. ターミナルで以下のコマンドを実行して、Toguraの初期設定を行います。このコマンドでは、Toguraのフォルダ（`work`・`public`など）とサンプル・テンプレートのファイル、設定ファイル`config.yaml`が作成されます。
     ```sh
-    uv run togura setup
+    togura setup
     ```
     以下の項目を質問されますので、入力してください。
     - 組織の名称: 大学名など、機関リポジトリを運用する組織の名称です。
@@ -97,7 +100,7 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
 - 作成済みのフォルダやファイル（編集したテンプレートなど）は変更されません。削除したサンプル・テンプレートのファイルは作成し直されます。
 - `--skip-config`を指定すると、設定の項目を質問せず、フォルダとファイルのみを作成します。設定ファイル`config.yaml`は作成・変更されません。
     ```sh
-    uv run togura setup --skip-config
+    togura setup --skip-config
     ```
 
 ### VSCodeを使ったメタデータの編集
@@ -149,7 +152,7 @@ VSCodeでのメタデータのチェック機能を動作させるには、`jpco
 1. `samples`フォルダの中にある`00_sample`などのフォルダをすべて選択して、`work`フォルダにコピーします。
 1. ターミナルで以下のコマンドを実行します。
     ```sh
-    uv run togura generate
+    togura generate
     ```
 1. `public`フォルダの中に作成されている`index.html`ファイルを開き、サンプルの資料の情報が表示されていることを確認します。
 
@@ -177,7 +180,7 @@ VSCodeでのメタデータのチェック機能を動作させるには、`jpco
 著者の識別子（ORCIDやresearchmapのURL）を記入したExcelファイルをもとに、その著者の論文のDOIやCiNii ResearchのURLの一覧のExcelファイルを自動的に作成することができます。また、そのExcelファイルをもとに、Toguraのメタデータファイルを一括で作成することができます。  
 DOIのある論文については、[OpenAlexのWebAPI](https://docs.openalex.org/how-to-use-the-api/api-overview)のWebAPIを用いて、その論文のライセンスやオープンアクセスの状況（ゴールドオープンアクセス・グリーンオープンアクセスなど）の情報を自動的に取得し、Excelファイルに保存します。
 
-実行する前に`uv run togura setup`コマンドを用いて、OpenAlexのAPIキーを設定してください。OpenAlexのAPIキーは、OpenAlexのアカウントを作成後、[設定画面](https://openalex.org/settings/api)で確認できます。  
+実行する前に`togura setup`コマンドを用いて、OpenAlexのAPIキーを設定してください。OpenAlexのAPIキーは、OpenAlexのアカウントを作成後、[設定画面](https://openalex.org/settings/api)で確認できます。  
 次に、自機関に所属する研究者のORCIDやresearchmapのURLの一覧を、Excelで作成します。以下のように`url`列を作成し、その列にORCIDやresearchmapのURLを記述します。ここでは`authors.xlsx`という名前で一覧のExcelファイルを作成し、Toguraのフォルダに保存したものとします。
 
 | url |
@@ -185,10 +188,10 @@ DOIのある論文については、[OpenAlexのWebAPI](https://docs.openalex.or
 | https://orcid.org/0000-0002-9986-7223 |
 | https://researchmap.jp/tanabe |
 
-`uv run togura work-file create-by-author-id`コマンドを実行し、DOI・CiNii ResearchのURL一覧と、OpenAlexから取得したオープンアクセスの情報を含むExcelファイルを作成します。以下の例では、Toguraのフォルダにある`authors.xlsx`ファイルの著者情報をもとに、`works.xlsx`が作成されます。
+`togura work-file create-by-author-id`コマンドを実行し、DOI・CiNii ResearchのURL一覧と、OpenAlexから取得したオープンアクセスの情報を含むExcelファイルを作成します。以下の例では、Toguraのフォルダにある`authors.xlsx`ファイルの著者情報をもとに、`works.xlsx`が作成されます。
 
 ```sh
-uv run togura work-file create-by-author-id authors.xlsx works.xlsx
+togura work-file create-by-author-id authors.xlsx works.xlsx
 ```
 
 `works.xlsx`の書式は以下のようになっています。
@@ -210,7 +213,7 @@ uv run togura work-file create-by-author-id authors.xlsx works.xlsx
 登録番号を記入したら、以下のコマンドを実行します。
 
 ```sh
-uv run togura work-file import works.xlsx
+togura work-file import works.xlsx
 ```
 
 実行に成功すると、`work`フォルダに、Excelファイルで指定した登録番号と資料のタイトルを用いてフォルダが作成され、その中にメタデータファイル`jpcoar20.yaml`が保存されます。あとは論文や研究データのファイルをこのフォルダに保存し、適宜メタデータファイルの追記や修正を行ってください。
@@ -228,7 +231,7 @@ uv run togura work-file import works.xlsx
 ターミナルで以下のコマンドを実行し、YAMLで作成したメタデータファイルをHTMLファイルとJPCOARスキーマのXMLファイルに変換します。
 
 ```sh
-uv run togura generate
+togura generate
 ```
 
 スクリプトの実行が正常に完了すると、ターミナルに以下のメッセージが表示されます。もしこのメッセージが表示されず、エラーになっている場合は、後述の「[エラーへの対応](#エラーへの対応)」をごらんください。
@@ -247,11 +250,11 @@ Toguraによるリポジトリの構築処理が完了しました。
     - `jpcoar20.xml`: JPCOARスキーマのXMLファイル
     - `manifest.json`: [IIIF Presentation API 3.0](https://iiif.io/api/presentation/3.0/)のマニフェストファイル。画像ファイルを登録した資料のみ作成されます
 
-メタデータの編集は`work`フォルダの中のファイルのみを用いて行います。`public`フォルダの中に作成されたファイルは編集しないでください。編集しても、再度`uv run togura generate`コマンドを実行することで上書きされます。
+メタデータの編集は`work`フォルダの中のファイルのみを用いて行います。`public`フォルダの中に作成されたファイルは編集しないでください。編集しても、再度`togura generate`コマンドを実行することで上書きされます。
 
-`uv run togura generate`コマンドは、`public`フォルダにコピーした論文ファイル・研究データファイルとJPCOARスキーマのXMLファイルが元のファイルと一致すること（ファイルサイズとSHA-256のチェックサム）を確認します。一致しないファイルがある場合はエラーで終了しますので、該当するファイルを確認してください。詳細は「[エラーへの対応](#エラーへの対応)」を参照してください。
+`togura generate`コマンドは、`public`フォルダにコピーした論文ファイル・研究データファイルとJPCOARスキーマのXMLファイルが元のファイルと一致すること（ファイルサイズとSHA-256のチェックサム）を確認します。一致しないファイルがある場合はエラーで終了しますので、該当するファイルを確認してください。詳細は「[エラーへの対応](#エラーへの対応)」を参照してください。
 
-`uv run togura generate`コマンドは、検索エンジン向けに`public`フォルダに`sitemap.xml`（トップページ・一覧ページ・各資料の詳細画面のURL）と`robots.txt`（`sitemap.xml`の場所を記述）も出力します。`robots.txt`はToguraが作成したものだけを上書きし、自分で作成した`robots.txt`がある場合は上書きしません。なお、`robots.txt`はWebサイトの最上位のディレクトリ（例: `https://togura.example.jp/robots.txt`）に設置する必要がありますのでご注意ください。
+`togura generate`コマンドは、検索エンジン向けに`public`フォルダに`sitemap.xml`（トップページ・一覧ページ・各資料の詳細画面のURL）と`robots.txt`（`sitemap.xml`の場所を記述）も出力します。`robots.txt`はToguraが作成したものだけを上書きし、自分で作成した`robots.txt`がある場合は上書きしません。なお、`robots.txt`はWebサイトの最上位のディレクトリ（例: `https://togura.example.jp/robots.txt`）に設置する必要がありますのでご注意ください。
 
 ### リポジトリ公開用ファイルのアップロード
 
@@ -271,7 +274,7 @@ Toguraでは、資料に対してエンバーゴ期間が終了しているか�
 
 `date_type`が`Available`の`date`が複数ある場合は、最も遅い日付で判定します。また、`2016`のような年のみの日付は年の最終日（2016年12月31日）、`2016-04`のような年月のみの日付は月の最終日（2016年4月30日）として判定します。日付として読み込めない値は、警告を表示して判定の対象外とします。
 
-エンバーゴ期間のチェックは`uv run togura check-expired-embargo`コマンドを用いて行います。指定できる項目は以下のとおりです。
+エンバーゴ期間のチェックは`togura check-expired-embargo`コマンドを用いて行います。指定できる項目は以下のとおりです。
 
 - `--dir`: チェック対象のフォルダを指定します。個別の資料のフォルダではなく、`work`フォルダのような、資料の一式が保存されているフォルダを指定してください。指定しない場合、`work`が指定されたものとして動作します。指定したフォルダがない場合はエラーになります。
 - `--update`: このオプションが指定された場合、エンバーゴ期間が終了している資料のメタデータファイル`jpcoar20.yaml`に対して、`access_rights`の値を`embargoed access`から`open access`に更新します。更新は確認なしで実行されますので、このオプションを指定する前に、後述の手順で、必ずエンバーゴ期間のチェック結果をテキストファイルに書き出しておいてください。
@@ -279,10 +282,10 @@ Toguraでは、資料に対してエンバーゴ期間が終了しているか�
 以下がコマンドの実行例です。
 
 ```sh
-uv run togura check-expired-embargo
+togura check-expired-embargo
 
 # archiveフォルダの資料をチェック対象とする場合
-uv run togura check-expired-embargo --dir archive
+togura check-expired-embargo --dir archive
 ```
 
 出力結果は以下のようになります。メタデータに記述した利用可能日（`date_type`に`Available`を指定している`date`）と資料のメタデータの保存場所が、資料のフォルダ名の順に出力されますので、メタデータの`access_rights`の値を`open access`などに変更してください。
@@ -295,27 +298,27 @@ uv run togura check-expired-embargo --dir archive
 出力結果はテキストファイルに書き出すこともできます。以下の実行例は、チェック結果を`expired_embargo.txt`というファイルに書き出す例です。この例では、`expired_embargo.txt`ファイルはToguraのフォルダに保存されます。
 - Windowsの場合:
     ```powershell
-    uv run togura check-expired-embargo | Tee-Object -FilePath expired_embargo.txt
+    togura check-expired-embargo | Tee-Object -FilePath expired_embargo.txt
     ```
 - macOSやLinuxの場合:
     ```sh
-    uv run togura check-expired-embargo | tee expired_embargo.txt
+    togura check-expired-embargo | tee expired_embargo.txt
     ```
 
 メタデータの`access_rights`の更新は、以下のコマンドで一括で行うこともできます。必ず実行前に、エンバーゴ期間の一覧をテキストファイルに保存しておいてください。
 
 ```sh
-uv run togura check-expired-embargo --update
+togura check-expired-embargo --update
 ```
 
-メタデータの更新が完了したら、`uv run togura generate`コマンドで更新を公開用のファイルに反映させてください。
+メタデータの更新が完了したら、`togura generate`コマンドで更新を公開用のファイルに反映させてください。
 
 ### 公開した資料の取り下げ
 
 1. すでにWebサーバで取り下げ対象の資料を公開している場合、サーバからその資料のフォルダを削除します。
 1. `public`フォルダを開き、取り下げ対象の資料のフォルダを削除します。
 1. 同様に`work`フォルダを開き、取り下げ対象の資料のフォルダを`archive`フォルダに移動します。
-1. 「[リポジトリ公開用ファイルの出力](#リポジトリ公開用ファイルの出力)」の手順に沿って、`uv run togura generate`コマンドを実行し、ファイルを再作成します。
+1. 「[リポジトリ公開用ファイルの出力](#リポジトリ公開用ファイルの出力)」の手順に沿って、`togura generate`コマンドを実行し、ファイルを再作成します。
 1. 「[リポジトリ公開用ファイルのアップロード](#リポジトリ公開用ファイルのアップロード)」の手順に沿って、再作成したファイルをWebサーバにアップロードします。
 
 ### ファイル数とディスク使用量の確認
@@ -323,7 +326,7 @@ uv run togura check-expired-embargo --update
 `work`・`public`・`archive`・`trash`フォルダのファイル数とディスク使用量は、以下のコマンドで確認できます。Webサーバの容量の見積もりなどに利用してください。
 
 ```sh
-uv run togura stats
+togura stats
 ```
 
 以下のように出力されます。
@@ -350,7 +353,7 @@ JPCOARスキーマのXMLファイルの出力チェックを行うには、事�
 出力チェックは以下のコマンドで行います。
 
 ```sh
-uv run togura validate jpcoar20-xml
+togura validate jpcoar20-xml
 ```
 
 `schema/jpcoar/2.0`フォルダにスキーマファイルがない場合は、以下のメッセージが表示されます。上記の準備を行ってから、再度実行してください。
@@ -385,7 +388,7 @@ JaLCのXMLファイルの出力チェックを行うには、事前に以下の�
 出力チェックは以下のコマンドで行います。
 
 ```sh
-uv run togura validate jalc-xml
+togura validate jalc-xml
 ```
 
 `schema`フォルダに`XSDスキーマ`フォルダがない場合は、以下のメッセージが表示されます。上記の準備を行ってから、再度実行してください。
@@ -421,7 +424,7 @@ ToguraによるJaLC XMLファイルのチェックが完了しました。
 
 ### 他の機関リポジトリからの移行
 
-Toguraでは、JPCOARスキーマでのOAI-PMHの出力に対応している機関リポジトリから、登録されている資料とメタデータを移行することができます。移行には`uv run togura migrate`コマンドを使用します。
+Toguraでは、JPCOARスキーマでのOAI-PMHの出力に対応している機関リポジトリから、登録されている資料とメタデータを移行することができます。移行には`togura migrate`コマンドを使用します。
 
 指定できる項目は以下のとおりです。
 
@@ -437,12 +440,12 @@ Toguraでは、JPCOARスキーマでのOAI-PMHの出力に対応している機�
 以下がコマンドの実行例です。実際に実行するときには、`--base-url`などを適宜変更してください。また、この実行例では本文ファイルのダウンロードを行うため、実行に長い時間がかかる場合があることにご注意ください。
 
 ```sh
-uv run togura migrate --base-url https://another.repo.example.ac.jp/oai --export-dir another --date-from 2025-08-01 --date-until 2025-08-31 --metadata-prefix jpcoar_1.0
+togura migrate --base-url https://another.repo.example.ac.jp/oai --export-dir another --date-from 2025-08-01 --date-until 2025-08-31 --metadata-prefix jpcoar_1.0
 ```
 
-コマンドの実行が完了すると、`--export-dir`で指定したフォルダ（上記の例では`another`）の中に各資料のフォルダが作成され、その中に本文ファイルとメタデータ`jpcoar20.yaml`が保存されています。この各資料のフォルダを`work`フォルダに移動し、`uv run togura generate`コマンドを実行すると、移行した資料がToguraに登録されます。
+コマンドの実行が完了すると、`--export-dir`で指定したフォルダ（上記の例では`another`）の中に各資料のフォルダが作成され、その中に本文ファイルとメタデータ`jpcoar20.yaml`が保存されています。この各資料のフォルダを`work`フォルダに移動し、`togura generate`コマンドを実行すると、移行した資料がToguraに登録されます。
 
-本文ファイルは、受信したデータの大きさが移行元のサーバの応答（`Content-Length`）と一致した場合のみ保存します。通信が途中で切れた場合や、移行元のサーバが混雑している場合（HTTPのステータスコードが429・500・502・503・504の場合）は、2秒・4秒・8秒と待ち時間を倍にしながら、`--retries`で指定した回数まで再試行します。移行元のサーバが待ち時間を指定した場合（`Retry-After`ヘッダ）は、その時間だけ待ちます（いずれも最大60秒）。再試行しても正しくダウンロードできなかったファイルは保存せず、ほかの資料の移行を続けます。移行の完了後、以下のようなエラーが表示された場合は、時間をおいて再度`uv run togura migrate`コマンドを実行してください。再度実行した場合、メタデータと、ダウンロードできたファイルは上書きされます。ダウンロードに失敗したファイルは、保存済みの同じ名前のファイルを上書きしません。
+本文ファイルは、受信したデータの大きさが移行元のサーバの応答（`Content-Length`）と一致した場合のみ保存します。通信が途中で切れた場合や、移行元のサーバが混雑している場合（HTTPのステータスコードが429・500・502・503・504の場合）は、2秒・4秒・8秒と待ち時間を倍にしながら、`--retries`で指定した回数まで再試行します。移行元のサーバが待ち時間を指定した場合（`Retry-After`ヘッダ）は、その時間だけ待ちます（いずれも最大60秒）。再試行しても正しくダウンロードできなかったファイルは保存せず、ほかの資料の移行を続けます。移行の完了後、以下のようなエラーが表示された場合は、時間をおいて再度`togura migrate`コマンドを実行してください。再度実行した場合、メタデータと、ダウンロードできたファイルは上書きされます。ダウンロードに失敗したファイルは、保存済みの同じ名前のファイルを上書きしません。
 
 ```
 エラー: 1件のファイルを正しくダウンロードできませんでした。途中までダウンロードしたファイルは保存していません。時間をおいて、再度 migrate コマンドを実行してください。
@@ -461,7 +464,7 @@ metadataPrefix arguments results in an empty list.
 
 ### 破損ファイルのチェック
 
-`uv run togura generate`コマンドは、`work`フォルダの資料のフォルダに保存した論文ファイル・研究データファイルのチェックサム（SHA-256）と更新日時を、`checksums`フォルダの`<登録番号>.sha256`というファイルに記録します。2回目以降の実行では、記録と現在のファイルを比べ、ファイルの破損や削除がないことを確認します。
+`togura generate`コマンドは、`work`フォルダの資料のフォルダに保存した論文ファイル・研究データファイルのチェックサム（SHA-256）と更新日時を、`checksums`フォルダの`<登録番号>.sha256`というファイルに記録します。2回目以降の実行では、記録と現在のファイルを比べ、ファイルの破損や削除がないことを確認します。
 
 - 新しく追加したファイルは、自動的に記録されます。
 - 論文ファイルを新しい版に差し替えた場合など、内容と更新日時がともに変わったファイルは、意図して置き換えたものとみなして、記録を自動的に更新します。この場合、以下のメッセージが表示されます。
@@ -475,13 +478,13 @@ metadataPrefix arguments results in an empty list.
     エラー: 資料 1001_my_article のファイル fulltext.pdf の内容が、記録したチェックサムと一致しません。ファイルの更新日時は変わっていません。
     ファイルが破損しているか、意図せず削除された可能性があります。バックアップからファイルを復元してください。
     ファイルが正しいことを確認した場合や、ファイルを意図して削除した場合は、以下のコマンドを実行して記録を更新してください。
-    uv run togura generate --accept-changes 1001
+    togura generate --accept-changes 1001
     ```
 
 ファイルを意図して削除した場合や、エラーになったファイルが正しいことを確認した場合は、`--accept-changes`に登録番号を指定して実行し、記録を現在のファイルで更新します。複数の資料を指定する場合は、`--accept-changes 1001 --accept-changes 1002`のように繰り返して指定します。
 
 ```sh
-uv run togura generate --accept-changes 1001
+togura generate --accept-changes 1001
 ```
 
 `checksums`フォルダの記録ファイルは`sha256sum`コマンドと同じ形式です（更新日時は`#`で始まる行に記録しています）。Linuxなど、GNU coreutilsの`sha256sum`コマンドが使える環境では、資料のフォルダで以下のコマンドを実行して、Toguraを使わずに確認することもできます。
@@ -491,10 +494,10 @@ cd work/1001_my_article
 sha256sum -c ../../checksums/1001.sha256
 ```
 
-また、`uv run togura verify`コマンドで、資料のファイルが破損・削除されていないかをいつでも確認できます。
+また、`togura verify`コマンドで、資料のファイルが破損・削除されていないかをいつでも確認できます。
 
 ```sh
-uv run togura verify
+togura verify
 ```
 
 このコマンドは以下の内容を確認します。
@@ -511,33 +514,47 @@ uv run togura verify
 `--remote`を指定して実行すると、`public`フォルダのファイルとWebサーバ上のファイルを比較します。すべてのファイルをダウンロードするため、時間がかかることがあります。
 
 ```sh
-uv run togura verify --remote
+togura verify --remote
 ```
 
 特定の資料のみを確認する場合は、`--entry`に登録番号を指定します。複数の資料を指定する場合は、`--entry 1001 --entry 1002`のように繰り返して指定します。
 
 ```sh
-uv run togura verify --remote --entry 1001
+togura verify --remote --entry 1001
 ```
 
 ### バックアップとリストア
 
 バックアップはToguraのフォルダをコピーするだけで行えます。外付けディスクなどにコピーしておいてください。  
-バックアップのファイルが破損していないかは、`--dir`にバックアップのToguraのフォルダを指定して`uv run togura verify`コマンドを実行すると確認できます。バックアップに含まれる`checksums`フォルダの記録と比べるため、ファイルの更新日時を保持してコピーしてください（エクスプローラーやFinderでのコピーでは保持されます）。以下は、バックアップが`D:\togura-backup`にある場合の例です。
+バックアップのファイルが破損していないかは、`--dir`にバックアップのToguraのフォルダを指定して`togura verify`コマンドを実行すると確認できます。バックアップに含まれる`checksums`フォルダの記録と比べるため、ファイルの更新日時を保持してコピーしてください（エクスプローラーやFinderでのコピーでは保持されます）。以下は、バックアップが`D:\togura-backup`にある場合の例です。
 
 ```sh
-uv run togura verify --dir D:\togura-backup
+togura verify --dir D:\togura-backup
 ```
 
 新しいパソコンでバックアップからのリストア（復元）を行うには、新しいパソコンにToguraを再インストールした後、外付けディスクなどに保存したToguraのフォルダを新しいパソコンにコピーしてください。
 
 ### Toguraの更新
 
-ターミナルを起動して作業フォルダをToguraのフォルダに変更し、以下のコマンドを実行します。
+ターミナルを起動し、以下のコマンドを実行します。
 
 ```sh
-uv pip install togura --upgrade
+uv tool upgrade togura
 ```
+
+複数のToguraのフォルダを使用している場合、すべてのフォルダで更新後のバージョンが使用されます。
+
+#### `uv venv`でインストールしたToguraからの移行
+
+バージョン0.1.0b2以前の手順（`uv venv; uv pip install togura`）でToguraをインストールした場合は、以下の手順で移行してください。登録した資料や設定ファイルは、そのまま使用できます。
+
+1. 以下のコマンドでToguraをインストールします。
+    ```sh
+    uv tool install togura
+    ```
+1. Toguraのフォルダの中にある`.venv`フォルダを削除します。macOSのFinderで表示されない場合は、`Command`+`Shift`+`.`（ピリオド）キーを押すと表示されます。
+    - **`.venv`以外のフォルダは削除しないでください。**
+1. 以降は、`uv run togura generate`の代わりに`togura generate`のように、`uv run`を付けずにコマンドを実行します。
 
 ### エラーへの対応
 
@@ -545,15 +562,24 @@ uv pip install togura --upgrade
 
 uvがインストールされていないか、uvコマンドが認識されていない可能性があります。「[必要なソフトウェアのインストール](#必要なソフトウェアのインストール)」を参照してuvをインストールした後、ターミナルを終了して起動し直してください。VSCodeのターミナルを使用している場合は、VSCodeを再起動してください。
 
-#### 「error: Failed to span: togura」というエラーになる
+#### 「togura : 用語 'togura' は、コマンドレット、関数、スクリプト ファイル、または操作可能なプログラムの名前として認識されません。」「togura: command not found」というエラーになる
 
-Toguraのフォルダでない場所でToguraを実行しようとしています。「[Toguraの実行準備](#Toguraの実行準備)」を参照して、ターミナルの作業場所をToguraのフォルダに変更してください。
+Toguraがインストールされていないか、toguraコマンドが認識されていない可能性があります。以下のコマンドを実行した後、ターミナルを終了して起動し直してください。VSCodeのターミナルを使用している場合は、VSCodeを再起動してください。
+
+```sh
+uv tool install togura
+uv tool update-shell
+```
+
+#### 「設定ファイル config.yaml がありません」というエラーになる
+
+Toguraのフォルダでない場所でToguraを実行しているか、初期設定が完了していない可能性があります。「[Toguraの実行準備](#toguraの実行準備)」を参照して、ターミナルの作業フォルダをToguraのフォルダに変更してください。
 
 #### togura generateコマンドの実行時に、「以下のメタデータの（項目名）にエラーがあります」というエラーになる
 
-メタデータのYAMLファイルに記述の誤りがある可能性があります。エラーメッセージに、エラーの発生しているメタデータの項目名とファイル名が表示されていますので、該当するメタデータのファイルを開き、エラーになっている箇所（VSCodeを使用している場合、赤の波線が表示されています）を確認してください。メタデータを修正したら、再度`uv run togura generate`コマンドを実行してください。
+メタデータのYAMLファイルに記述の誤りがある可能性があります。エラーメッセージに、エラーの発生しているメタデータの項目名とファイル名が表示されていますので、該当するメタデータのファイルを開き、エラーになっている箇所（VSCodeを使用している場合、赤の波線が表示されています）を確認してください。メタデータを修正したら、再度`togura generate`コマンドを実行してください。
 
-メタデータに誤りが見つからないのに`uv run togura generate`コマンドでエラーになる場合、Toguraの不具合が考えられますので、後述の「[使い方の質問](#使い方の質問)」に記載されている連絡先までお問い合わせください。
+メタデータに誤りが見つからないのに`togura generate`コマンドでエラーになる場合、Toguraの不具合が考えられますので、後述の「[使い方の質問](#使い方の質問)」に記載されている連絡先までお問い合わせください。
 
 #### togura generateコマンドの実行時に、「記録したチェックサムと一致しません」「ファイル（ファイル名）が見つかりません」というエラーになる
 
@@ -561,7 +587,7 @@ Toguraのフォルダでない場所でToguraを実行しようとしていま�
 
 #### togura generateコマンドの実行時に、「公開用のフォルダへのファイルのコピーに失敗しました」というエラーになる
 
-`public`フォルダにコピーしたファイルが、`work`フォルダの元のファイルと一致していません。ディスクの空き容量が不足しているか、ディスクに問題がある可能性があります。空き容量などを確認して、再度`uv run togura generate`コマンドを実行してください。
+`public`フォルダにコピーしたファイルが、`work`フォルダの元のファイルと一致していません。ディスクの空き容量が不足しているか、ディスクに問題がある可能性があります。空き容量などを確認して、再度`togura generate`コマンドを実行してください。
 
 #### togura generateコマンドの実行時に、「公開用のフォルダに、work フォルダにないファイル（資料のフォルダ）があります」という警告が表示される
 

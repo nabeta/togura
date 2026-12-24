@@ -301,7 +301,7 @@ def test_generate_without_config(project):
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 1
     assert (
-        "エラー: 設定ファイル config.yaml がありません。uv run togura setup コマンドを実行してください。"
+        "エラー: 設定ファイル config.yaml がありません。togura setup コマンドを実行してください。"
         in result.output
     )
     assert not (project / "public" / "1").exists()
@@ -484,7 +484,7 @@ def test_generate_stops_on_corrupted_or_missing_file(project, problem):
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 1
     assert message in result.output
-    assert "uv run togura generate --accept-changes 1" in result.output
+    assert "togura generate --accept-changes 1" in result.output
     # 記録は変更せず、公開用のファイルも出力しない
     assert checksums_file.read_text(encoding="utf-8") == recorded
     assert not (project / "public" / "1").exists()
