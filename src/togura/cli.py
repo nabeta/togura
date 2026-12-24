@@ -299,7 +299,7 @@ def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
 
 def check_checksums(
     entries: list[tuple[Path, dict]], checksums_dir: Path, accepted_ids: list[str]
-) -> None:
+) -> dict[str, dict[str, fixity.FileRecord]]:
     """資料のファイルを記録したチェックサムと比べ、問題がなければ記録を更新する
 
     - 新しいファイル: 記録する
@@ -308,6 +308,8 @@ def check_checksums(
       記録があるのに見つからないファイル: エラーを表示して終了する。この場合、記録は変更しない
 
     accepted_ids で指定した登録番号の資料は、エラーにせず、記録を現在のファイルで更新する
+
+    登録番号と、現在のファイルのチェックサム（ファイル名と記録の辞書）の辞書を返す
     """
     entry_ids = {entry["id"] for _, entry in entries}
     for entry_id in accepted_ids:
@@ -365,19 +367,29 @@ def check_checksums(
         added += len(check.added)
     if added:
         typer.echo(f"{added}件のファイルのチェックサムを新しく記録しました。")
+    return {check.entry_id: check.current for check in checks}
 
 
-def generate_entry_files(path: Path, entry: dict, output_dir: Path, config: Config):
+def generate_entry_files(
+    path: Path,
+    entry: dict,
+    output_dir: Path,
+    config: Config,
+    file_records: dict[str, fixity.FileRecord],
+):
     """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XML、IIIFマニフェストを出力する
 
-    YAMLの読み込みには時間がかかるため、読み込み済みのメタデータと設定を使用する
+    YAMLの読み込みとチェックサムの計算には時間がかかるため、読み込み済みのメタデータと設定、
+    計算済みの資料のファイルのチェックサム（file_records）を使用する
     """
     yaml_path = path / "jpcoar20.yaml"
     base_url = config.base_url
     try:
         root = jpcoar.generate(entry, base_url)
         jpcoar.add_directory_file(path, entry, root, base_url)
-        ro_crate.generate(path, output_dir, root, entry=entry)
+        ro_crate.generate(
+            path, output_dir, root, entry=entry, file_records=file_records
+        )
         jalc.generate(path, output_dir, base_url, entry=entry, config=config)
         # 画像ファイルがある資料のみ、jpcoar20.xml と同じフォルダにIIIFマニフェストを出力する
         iiif.generate(path, output_dir, entry, base_url)
@@ -459,13 +471,13 @@ def generate(
     entries = load_entries(paths)
     # 資料のファイルが破損・変更・削除されていないか確認する
     try:
-        check_checksums(entries, checksums_dir, accept_changes or [])
+        file_records = check_checksums(entries, checksums_dir, accept_changes or [])
     except ValueError as e:
         exit_with_error(str(e))
 
     copy_errors = []
     for path, entry in entries:
-        generate_entry_files(path, entry, output_dir, config)
+        generate_entry_files(path, entry, output_dir, config, file_records[entry["id"]])
         # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
         copy_errors += verify.check_entry_output(output_dir, entry["id"])
     if copy_errors:

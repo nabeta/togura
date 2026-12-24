@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from ruamel.yaml import YAML
 
-from togura import jpcoar, ro_crate
+from togura import fixity, jpcoar, ro_crate
 
 BASE_URL = "https://togura.example.jp"
 
@@ -638,3 +638,17 @@ def test_without_pages_and_extent(tmp_path, monkeypatch):
     root = generate_graph(tmp_path, monkeypatch)["./"]
     for key in ["pageStart", "pageEnd", "numberOfPages", "materialExtent"]:
         assert key not in root
+
+
+def test_file_sha256(tmp_path):
+    """計算済みのチェックサムは、ファイルの更新日時が変わっていない場合のみ使用する"""
+    file = tmp_path / "fulltext.pdf"
+    file.write_bytes(b"%PDF")
+    actual = fixity.sha256_of(file)
+    mtime_ns = file.stat().st_mtime_ns
+    recorded = "0" * 64
+    unchanged = fixity.FileRecord(recorded, mtime_ns)
+    assert ro_crate.file_sha256(file, unchanged) == recorded
+    changed = fixity.FileRecord(recorded, mtime_ns - 1)
+    assert ro_crate.file_sha256(file, changed) == actual
+    assert ro_crate.file_sha256(file, None) == actual
