@@ -251,7 +251,7 @@ Toguraによるリポジトリの構築処理が完了しました。
 
 `uv run togura generate`コマンドは、`public`フォルダにコピーした論文ファイル・研究データファイルとJPCOARスキーマのXMLファイルが元のファイルと一致すること（ファイルサイズとSHA-256のチェックサム）を確認します。一致しないファイルがある場合はエラーで終了しますので、該当するファイルを確認してください。詳細は「[エラーへの対応](#エラーへの対応)」を参照してください。
 
-`uv run togura generate`コマンドは、検索エンジン向けに`public`フォルダに`sitemap.xml`（トップページ・一覧ページ・各資料の詳細画面のURL）と`robots.txt`（`sitemap.xml`の場所を記述）も出力します。`robots.txt`はToguraが作成したものだけを上書きし、自分で作成した`robots.txt`がある場合は上書きしません。また、`robots.txt`はサイトのルート（例: `https://togura.example.jp/robots.txt`）に置かないと検索エンジンに読み込まれないため、`config.yaml`の`base_url`がサイトのルートではない場合は、サイトのルートの`robots.txt`にサイトマップのURLを追加してください。
+`uv run togura generate`コマンドは、検索エンジン向けに`public`フォルダに`sitemap.xml`（トップページ・一覧ページ・各資料の詳細画面のURL）と`robots.txt`（`sitemap.xml`の場所を記述）も出力します。`robots.txt`はToguraが作成したものだけを上書きし、自分で作成した`robots.txt`がある場合は上書きしません。なお、`robots.txt`はWebサイトの最上位のディレクトリ（例: `https://togura.example.jp/robots.txt`）に設置する必要がありますのでご注意ください。
 
 ### リポジトリ公開用ファイルのアップロード
 
