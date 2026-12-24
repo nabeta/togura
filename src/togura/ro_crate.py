@@ -21,10 +21,19 @@ logger = getLogger(__name__)
 logger.setLevel(DEBUG)
 
 
-def generate(data_dir, output_dir, root, entry=None):
+def file_sha256(file, record):
+    """ファイルのSHA-256。計算済みの記録があり、更新日時が変わっていなければ、その値を返す"""
+    if record is not None and record.mtime_ns == os.stat(file).st_mtime_ns:
+        return record.sha256
+    return sha256_of(file)
+
+
+def generate(data_dir, output_dir, root, entry=None, file_records=None):
     """RO-Crateのディレクトリを出力する
 
-    entry は読み込み済みのメタデータ。省略した場合は、data_dir の jpcoar20.yaml を読み込む
+    entry は読み込み済みのメタデータ。省略した場合は、data_dir の jpcoar20.yaml を読み込む。
+    file_records は計算済みのチェックサム（ファイル名と fixity.FileRecord の辞書）。含まれていない
+    ファイルと、更新日時が変わったファイルのチェックサムは計算する
     """
     entry_id = os.path.basename(data_dir).split("_")[0]
     if entry is None:
@@ -47,7 +56,7 @@ def generate(data_dir, output_dir, root, entry=None):
             properties={
                 "contentSize": str(os.path.getsize(file)),
                 "encodingFormat": mimetypes.guess_type(file)[0],
-                "sha256": sha256_of(file),
+                "sha256": file_sha256(file, (file_records or {}).get(filename)),
             },
         )
 
