@@ -1,6 +1,7 @@
 """コレクション（名前が _ で始まるフォルダ）のテスト"""
 
 import shutil
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import unquote
@@ -12,7 +13,7 @@ from resync import ChangeList, ResourceList
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
-from togura import html, importer, verify
+from togura import html, importer, sitemap, verify
 from togura.cli import app, create_project_files
 
 runner = CliRunner()
@@ -364,3 +365,26 @@ def test_leftover_removed_collection(project):
     # 一覧ページには、削除したコレクションへのリンクを残さない
     links = page_links(project / "public/collections/index.html")
     assert "kiyo/index.html" not in links
+
+
+def test_sitemap(project):
+    """サイトマップに、コレクションの一覧ページとコレクションの中の資料を含める"""
+    (project / "work/_kiyo/_vol1").rename(project / "work/_kiyo/_第1巻")
+    # 2ページ目の一覧ページ
+    (project / "public/collections/kiyo").mkdir(parents=True)
+    (project / "public/collections/kiyo/index2.html").write_text("")
+    assert generate().exit_code == 0
+    root = ET.parse(project / "public/sitemap.xml").getroot()
+    locs = [
+        loc.text.removeprefix(f"{BASE_URL}/")
+        for loc in root.iter(f"{{{sitemap.SITEMAP_NS}}}loc")
+    ]
+    assert locs == [
+        "",
+        "index1.html",
+        "collections/index.html",
+        "collections/kiyo/index.html",
+        "collections/kiyo/index2.html",
+        "collections/kiyo/%E7%AC%AC1%E5%B7%BB/index.html",
+        *(f"{entry_id}/ro-crate-preview.html" for entry_id in ENTRY_IDS),
+    ]

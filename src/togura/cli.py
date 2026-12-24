@@ -26,6 +26,7 @@ from togura import (
     jpcoar,
     resourcesync,
     ro_crate,
+    sitemap,
     verify,
 )
 from togura.collection import entry_id_of
@@ -440,14 +441,18 @@ def check_checksums(
         typer.echo(f"{added}件のファイルのチェックサムを新しく記録しました。")
 
 
-def generate_entry_files(path: Path, entry: dict, output_dir: Path, base_url: str):
-    """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XML、IIIFマニフェストを出力する"""
+def generate_entry_files(path: Path, entry: dict, output_dir: Path, config: Config):
+    """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XML、IIIFマニフェストを出力する
+
+    YAMLの読み込みには時間がかかるため、読み込み済みのメタデータと設定を使用する
+    """
     yaml_path = path / "jpcoar20.yaml"
+    base_url = config.base_url
     try:
         root = jpcoar.generate(entry, base_url)
         jpcoar.add_directory_file(path, entry, root, base_url)
-        ro_crate.generate(path, output_dir, root)
-        jalc.generate(path, output_dir, base_url)
+        ro_crate.generate(path, output_dir, root, entry=entry)
+        jalc.generate(path, output_dir, base_url, entry=entry, config=config)
         # 画像ファイルがある資料のみ、jpcoar20.xml と同じフォルダにIIIFマニフェストを出力する
         iiif.generate(path, output_dir, entry, base_url)
     except KeyError as e:
@@ -524,7 +529,8 @@ def generate(
         exit_with_error(
             f"フォルダ {data_dir} がありません。Toguraのフォルダで実行しているか確認してください。"
         )
-    base_url = Config().base_url
+    config = Config()
+    base_url = config.base_url
 
     # .DS_Store などの隠しファイルは対象外とする（html.generate と同じ）
     all_paths = collection.walk(data_dir)
@@ -544,7 +550,7 @@ def generate(
 
     copy_errors = []
     for path, entry in entries:
-        generate_entry_files(path, entry, output_dir, base_url)
+        generate_entry_files(path, entry, output_dir, config)
         # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
         copy_errors += verify.check_entry_output(output_dir, entry["id"])
     if copy_errors:
@@ -557,7 +563,7 @@ def generate(
         )
     warn_leftover_output(output_dir, entries, collection.public_paths(data_dir))
 
-    html.generate(data_dir, output_dir, base_url)
+    html.generate(data_dir, output_dir, base_url, loaded_entries=dict(entries))
     # 開始日は実行しているパソコンのタイムゾーンの0時とする
     resourcesync.generate(
         output_dir,
@@ -566,6 +572,8 @@ def generate(
         data_dir=data_dir,
         date_from=date_from.astimezone() if date_from else None,
     )
+    for message in sitemap.generate(data_dir, output_dir, base_url):
+        typer.echo(f"警告: {message}", err=True)
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
 

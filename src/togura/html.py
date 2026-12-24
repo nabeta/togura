@@ -207,12 +207,15 @@ def child_collections(collection_paths: list[str], parent: str) -> list[str]:
     ]
 
 
-def generate(data_dir, output_dir, base_url, per_page=100):
+def generate(data_dir, output_dir, base_url, per_page=100, loaded_entries=None):
     """HTMLを作成する
 
     資料ごとの詳細画面（<登録番号>/ro-crate-preview.html）、一覧ページ
     （index1.html など）、トップページ（index.html）を出力し、画像ファイルをコピーする。
     コレクションごとの一覧ページは collections フォルダに出力する
+
+    loaded_entries は、資料のフォルダのパスと読み込み済みのメタデータの辞書。含まれていない
+    資料は、jpcoar20.yaml を読み込む
     """
     data_dir = Path(data_dir)
     output_dir = Path(output_dir)
@@ -232,8 +235,10 @@ def generate(data_dir, output_dir, base_url, per_page=100):
         reverse=True,
     )
     for path in paths:
-        with open(path / "jpcoar20.yaml", encoding="utf-8") as file:
-            entry = yaml.load(file)
+        entry = (loaded_entries or {}).get(path)
+        if entry is None:
+            with open(path / "jpcoar20.yaml", encoding="utf-8") as file:
+                entry = yaml.load(file)
 
         # タイトルがなければスキップ
         if not entry.get("title"):
