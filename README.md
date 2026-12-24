@@ -552,6 +552,10 @@ uv tool upgrade togura
     ```sh
     uv tool install togura
     ```
+1. 以下のコマンドで、テンプレートファイルを更新します。
+    ```sh
+    togura setup --update-templates
+    ```
 1. Toguraのフォルダの中にある`.venv`フォルダを削除します。macOSのFinderで表示されない場合は、`Command`+`Shift`+`.`（ピリオド）キーを押すと表示されます。
     - **`.venv`以外のフォルダは削除しないでください。**
 1. 以降は、`uv run togura generate`の代わりに`togura generate`のように、`uv run`を付けずにコマンドを実行します。

@@ -1,6 +1,6 @@
 [project]
 name = "togura"
-version = "0.1.0b2"
+version = "0.1.0b3"
 authors = [
     { name = "Kosuke Tanabe", email = "nabeta@fastmail.fm" }
 ]
