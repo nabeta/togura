@@ -55,7 +55,7 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
         ```sh
         curl -LsSf https://astral.sh/uv/install.sh | sh
         ```
-1. ターミナルを起動し直して、以下のコマンドでToguraをインストールします。インストールは、パソコンごとに1回だけ行います。
+1. ターミナルを起動し直して、以下のコマンドでToguraをインストールします。
     ```sh
     uv tool install togura
     ```
@@ -546,7 +546,7 @@ uv tool upgrade togura
 
 #### `uv venv`でインストールしたToguraからの移行
 
-以前の手順（`uv venv; uv pip install togura`）でToguraをインストールした場合は、以下の手順で移行してください。登録した資料や設定ファイルは、そのまま使用できます。
+バージョン0.1.0b2以前の手順（`uv venv; uv pip install togura`）でToguraをインストールした場合は、以下の手順で移行してください。登録した資料や設定ファイルは、そのまま使用できます。
 
 1. 以下のコマンドでToguraをインストールします。
     ```sh
