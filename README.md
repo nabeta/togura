@@ -540,9 +540,8 @@ togura verify --dir D:\togura-backup
 
 ```sh
 uv tool upgrade togura
+togura setup --update-templates
 ```
-
-複数のToguraのフォルダを使用している場合、すべてのフォルダで更新後のバージョンが使用されます。
 
 #### `uv venv`でインストールしたToguraからの移行
 
@@ -551,6 +550,10 @@ uv tool upgrade togura
 1. 以下のコマンドでToguraをインストールします。
     ```sh
     uv tool install togura
+    ```
+1. 以下のコマンドで、テンプレートファイルを更新します。
+    ```sh
+    togura setup --update-templates
     ```
 1. Toguraのフォルダの中にある`.venv`フォルダを削除します。macOSのFinderで表示されない場合は、`Command`+`Shift`+`.`（ピリオド）キーを押すと表示されます。
     - **`.venv`以外のフォルダは削除しないでください。**
