@@ -91,7 +91,7 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
     - メールアドレス: 機関リポジトリの連絡担当者のメールアドレスです。空欄でもかまいません。
     - OpenAlexのAPIキー: [OpenAlex](https://openalex.org/)のWebAPIを用いてメタデータを検索する際に使用するAPIキーです。OpenAlexからのメタデータの取得を行わない場合は、空欄でかまいません。
     - CiNii ResearchのAPIキー: [CiNii Research](https://cir.nii.ac.jp/)からメタデータを取得する際に使用するアプリケーションID（`appid`）です。CiNii Researchからのメタデータの取得を行わない場合は、空欄でかまいません。
-    - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/member_type.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
+    - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/index.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
     - MiradorのURL: IIIFビューア[Mirador](https://projectmirador.org/)のURLです。IIIFビューアの機能を使用する場合に指定します。機能を使用しない場合は、空欄でかまいません。
         - 入力例: `https://unpkg.com/mirador@4.3.0/dist/mirador.min.js`
 
