@@ -25,6 +25,7 @@ from togura import (
     jpcoar,
     resourcesync,
     ro_crate,
+    sitemap,
     verify,
 )
 from togura.config import Config, write_config
@@ -481,6 +482,8 @@ def generate(
         data_dir=data_dir,
         date_from=date_from.astimezone() if date_from else None,
     )
+    for message in sitemap.generate(data_dir, output_dir, base_url):
+        typer.echo(f"警告: {message}", err=True)
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
 

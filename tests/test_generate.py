@@ -58,7 +58,13 @@ def test_generate(project):
             "ro-crate-preview.html",
         ]:
             assert (project / "public" / entry_id / name).is_file()
-    for name in ["index.html", "resourcelist.xml", "changelist.xml"]:
+    for name in [
+        "index.html",
+        "resourcelist.xml",
+        "changelist.xml",
+        "sitemap.xml",
+        "robots.txt",
+    ]:
         assert (project / "public" / name).is_file()
     # 画像ファイルのない資料には、IIIFマニフェストを出力しない
     assert not (project / "public" / "1" / "manifest.json").exists()
