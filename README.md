@@ -245,7 +245,7 @@ Toguraによるリポジトリの構築処理が完了しました。
 - 登録一覧のHTMLファイル`index.html`
 - 登録番号のついたフォルダ
     - `data`: 登録した論文ファイル・研究データファイルを保存するフォルダ
-    - `ro-crate-preview.html`: メタデータを表示するためのHTMLファイル。[RO-Crate](https://www.researchobject.org/ro-crate/)の規格に則ったファイル名になっています
+    - `ro-crate-preview.html`: メタデータを表示するためのHTMLファイル。[RO-Crate](https://www.researchobject.org/ro-crate/)の規格に則ったファイル名になっています。機械的な処理のために、DOI・著者のORCID・ライセンス・メタデータ・本文ファイルなどへのリンクを、[FAIR Signposting](https://signposting.org/FAIR/)のLevel 1の形式で`head`要素に出力します
     - `ro-crate-metadata.json`: RO-CrateのメタデータJSONファイル
     - `jpcoar20.xml`: JPCOARスキーマのXMLファイル
     - `manifest.json`: [IIIF Presentation API 3.0](https://iiif.io/api/presentation/3.0/)のマニフェストファイル。画像ファイルを登録した資料のみ作成されます
