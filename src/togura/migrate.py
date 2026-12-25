@@ -2,12 +2,12 @@ import os
 import re
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from logging import DEBUG, getLogger
 from urllib.parse import urlparse
 
 import httpx2
-import requests
 from oaipmh_scythe import Scythe
 from oaipmh_scythe.config import HTTPConfig, RetryConfig
 from ruamel.yaml import YAML
@@ -21,7 +21,7 @@ OAI_TIMEOUT = 120
 # 待ち時間で、タイムアウトなど通信の失敗の場合の待ち時間の上限にもなる
 OAI_RETRY_WAIT = 10
 # ファイルのダウンロードのタイムアウト（秒）。接続まで、およびデータの受信の間隔の上限
-DOWNLOAD_TIMEOUT = (10, 60)
+DOWNLOAD_TIMEOUT = httpx2.Timeout(60, connect=10)
 # ファイルをダウンロードする際に、一度に読み込む大きさ（バイト）
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 # 資料のフォルダに保存しないファイル名（メタデータのファイルを上書きしないため）
@@ -112,38 +112,46 @@ def is_redirected_to_page(response, filename: str) -> bool:
     return content_type.strip().lower() in {"text/html", "application/xhtml+xml"}
 
 
-def download_file(session: requests.Session, url: str, dir_name: str) -> str:
+def download_client() -> httpx2.Client:
+    """ファイルのダウンロードに使用するHTTPクライアント"""
+    return httpx2.Client(follow_redirects=True, timeout=DOWNLOAD_TIMEOUT)
+
+
+def download_file(client: httpx2.Client, url: str, dir_name: str) -> str:
     """ファイルをダウンロードし、資料のフォルダに保存したファイルのパスを返す
 
     途中で失敗したファイルが残らないよう、同じフォルダの隠しファイル（.<ファイル名>.<ランダムな文字列>.part）に
     保存し、受信したデータの大きさが Content-Length と一致した場合のみ、本来のファイル名に変更する。
     失敗した場合、同じ名前の保存済みのファイルは変更しない。
     リダイレクトされた場合は転送先からダウンロードし、ファイル名には転送元のURL（url）のものを使用する。
-    接続を再利用する（keep-alive）ため、複数のファイルで同じ session を使用する
+    接続を再利用する（keep-alive）ため、複数のファイルで同じ client を使用する
     """
     # ほかのファイルのダウンロードで受け取ったCookieを送信しない。
     # リダイレクトの途中で受け取ったCookieは、同じファイルのダウンロードの中では使用される
-    session.cookies.clear()
+    client.cookies.clear()
     filename = download_filename(url)
     path = os.path.join(dir_name, filename)
     try:
-        response = session.get(
-            url, allow_redirects=True, stream=True, timeout=DOWNLOAD_TIMEOUT
-        )
-    except requests.TooManyRedirects as e:
+        response = client.send(client.build_request("GET", url), stream=True)
+    except httpx2.InvalidURL as e:
+        raise DownloadError(f"URLが正しくありません（{e}）", retryable=False) from e
+    except httpx2.TooManyRedirects as e:
         raise DownloadError(
             f"リダイレクトの回数が多すぎます（{e}）", retryable=False
         ) from e
-    except requests.RequestException as e:
-        raise DownloadError(f"接続に失敗しました（{e}）") from e
+    except httpx2.HTTPError as e:
+        # タイムアウトなど、メッセージが空の例外がある
+        raise DownloadError(
+            f"接続に失敗しました（{str(e) or type(e).__name__}）"
+        ) from e
 
-    with response:
+    with closing(response):
         if response.status_code in RETRY_STATUS_CODES:
             raise DownloadError(
                 f"HTTPのステータスコードが {response.status_code} です",
                 retry_after=retry_after_seconds(response),
             )
-        if response.status_code != requests.codes.ok:
+        if response.status_code != httpx2.codes.OK:
             raise DownloadSkipped(
                 f"HTTPのステータスコードが {response.status_code} です"
             )
@@ -158,7 +166,7 @@ def download_file(session: requests.Session, url: str, dir_name: str) -> str:
         try:
             with open(fd, "wb") as file:
                 received = 0
-                for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
+                for chunk in response.iter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
                     file.write(chunk)
                     received += len(chunk)
                 file.flush()
@@ -168,9 +176,11 @@ def download_file(session: requests.Session, url: str, dir_name: str) -> str:
             # 通常の open() で作成した場合と同じアクセス権に戻す
             os.chmod(part_path, 0o666 & ~current_umask())
             os.replace(part_path, path)
-        except requests.RequestException as e:
+        except httpx2.HTTPError as e:
             os.remove(part_path)
-            raise DownloadError(f"受信中に失敗しました（{e}）") from e
+            raise DownloadError(
+                f"受信中に失敗しました（{str(e) or type(e).__name__}）"
+            ) from e
         except BaseException:
             os.remove(part_path)
             raise
@@ -189,7 +199,7 @@ def retry_after_seconds(response) -> float | None:
 
 
 def download_file_with_retry(
-    session: requests.Session,
+    client: httpx2.Client,
     url: str,
     dir_name: str,
     retries: int = DOWNLOAD_RETRIES,
@@ -206,7 +216,7 @@ def download_file_with_retry(
     attempts = retries + 1
     for attempt in range(1, attempts + 1):
         try:
-            return download_file(session, url, dir_name)
+            return download_file(client, url, dir_name)
         except DownloadError as e:
             if not e.retryable or attempt == attempts:
                 if attempt > 1:
@@ -313,7 +323,7 @@ def migrate(
     ダウンロードできなかったファイルの一覧を返す
     """
     problems: list[DownloadProblem] = []
-    session = requests.Session()
+    client = download_client()
     records = harvest_records(
         base_url,
         timeout,
@@ -1514,7 +1524,7 @@ def migrate(
                     and urlparse(file_uri).scheme == urlparse(base_url).scheme
                 ):
                     try:
-                        download_file_with_retry(session, file_uri, dir_name, retries)
+                        download_file_with_retry(client, file_uri, dir_name, retries)
                         logger.debug(f"downloaded {file_uri}")
                     except DownloadSkipped as e:
                         logger.debug(f"skipped {file_uri}: {e}")
@@ -1539,7 +1549,7 @@ def migrate(
             )
         logger.debug(f"created {dir_name}/jpcoar20.yaml")
 
-    session.close()
+    client.close()
     return problems
 
 

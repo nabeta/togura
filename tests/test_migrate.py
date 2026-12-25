@@ -152,6 +152,6 @@ def test_whole_document_matches_sample(migrated, expected):
 
 
 def test_metadata_only_skips_download(tmp_path, monkeypatch):
-    with patch.object(migrate.requests, "get") as get:
+    with patch.object(migrate.httpx2.Client, "send") as send:
         run_migrate(tmp_path, monkeypatch, SOURCE_XML, metadata_only=True)
-    get.assert_not_called()
+    send.assert_not_called()
