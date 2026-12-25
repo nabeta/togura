@@ -262,7 +262,7 @@ Toguraによるリポジトリの構築処理が完了しました。
 
 ### テンプレートの更新
 
-Toguraを新しいバージョンに更新しても、Toguraのフォルダの`templates`フォルダにあるテンプレートは自動的には更新されません。テンプレートを更新するには、以下のコマンドを実行します。
+Toguraを新しいバージョンに更新しても、Toguraのフォルダの`templates`フォルダにあるテンプレート（HTMLファイルの雛形）は自動的には更新されません。テンプレートを更新するには、以下のコマンドを実行します。
 
 ```sh
 togura setup --update-templates
@@ -270,7 +270,7 @@ togura setup --update-templates
 
 - 内容が最新のものと異なるテンプレートのみを更新します。更新前のテンプレートは、`templates_backup`フォルダの中の、実行した日時のフォルダに保存されます。
 - テンプレートを編集していた場合、編集内容は更新後のテンプレートに引き継がれません。`templates_backup`フォルダのファイルを参照して、編集内容を反映し直してください。
-- ロゴなどの画像ファイル（`templates/images`フォルダ）と`templates/head_custom.html`は変更しません。設定ファイル`config.yaml`も変更しません。
+- ロゴなどの画像ファイル（`templates/images`フォルダ）と`templates/head_custom.html`は変更しません。
 
 更新が完了したら、`togura generate`コマンドを実行して、公開用のファイルに反映させてください。
 
