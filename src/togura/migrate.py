@@ -6,20 +6,27 @@ from dataclasses import dataclass
 from logging import DEBUG, getLogger
 from urllib.parse import urlparse
 
+import httpx2
 import requests
 from oaipmh_scythe import Scythe
+from oaipmh_scythe.config import HTTPConfig, RetryConfig
 from ruamel.yaml import YAML
 
 logger = getLogger(__name__)
 logger.setLevel(DEBUG)
 
+# OAI-PMHのリクエストのタイムアウト（秒）の初期値。接続まで、およびデータの受信の間隔の上限
+OAI_TIMEOUT = 120
+# OAI-PMHのリクエストを再試行するまでの待ち時間（秒）。サーバのエラーで Retry-After ヘッダがない場合の
+# 待ち時間で、タイムアウトなど通信の失敗の場合の待ち時間の上限にもなる
+OAI_RETRY_WAIT = 10
 # ファイルのダウンロードのタイムアウト（秒）。接続まで、およびデータの受信の間隔の上限
 DOWNLOAD_TIMEOUT = (10, 60)
 # ファイルをダウンロードする際に、一度に読み込む大きさ（バイト）
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 # 資料のフォルダに保存しないファイル名（メタデータのファイルを上書きしないため）
 RESERVED_FILENAMES = {"jpcoar20.yaml"}
-# ダウンロードに失敗した場合に再試行する回数の初期値
+# OAI-PMHのリクエストやファイルのダウンロードに失敗した場合に再試行する回数の初期値
 DOWNLOAD_RETRIES = 3
 # 再試行までの待ち時間（秒）。1回目は2秒、2回目は4秒、3回目は8秒と倍にする
 DOWNLOAD_RETRY_BACKOFF = 2
@@ -62,6 +69,17 @@ class DownloadError(Exception):
         super().__init__(message)
         self.retryable = retryable
         self.retry_after = retry_after
+
+
+class HarvestError(Exception):
+    """OAI-PMHで資料の一覧を取得できなかった
+
+    timed_out: タイムアウトによる失敗か
+    """
+
+    def __init__(self, message: str, timed_out: bool = False):
+        super().__init__(message)
+        self.timed_out = timed_out
 
 
 class DownloadSkipped(Exception):
@@ -215,6 +233,35 @@ def is_cc_licensed(rights: list[dict] | None) -> bool:
     )
 
 
+def harvest_records(base_url: str, timeout: float, retries: int, **query):
+    """OAI-PMHの ListRecords で取得した資料を順に返す
+
+    タイムアウトなどの通信の失敗と、HTTPのステータスコード 429・5xx の場合は、リクエストごとに
+    retries 回まで再試行する。それでも取得できなければ HarvestError を発生させる
+    """
+    scythe = Scythe(
+        base_url,
+        http_config=HTTPConfig(timeout=timeout),
+        retry_config=RetryConfig(
+            max_retries=retries,
+            retry_status_codes=RETRY_STATUS_CODES,
+            default_retry_after=OAI_RETRY_WAIT,
+            retry_on_transport_error=True,
+            initial_backoff=DOWNLOAD_RETRY_BACKOFF,
+        ),
+    )
+    try:
+        yield from scythe.list_records(**query)
+    except httpx2.TimeoutException as e:
+        raise HarvestError(
+            f"移行元のサーバから{timeout:g}秒以内に応答がありませんでした",
+            timed_out=True,
+        ) from e
+    # Retry-After ヘッダが秒数でない場合（日時など）、Scythe は ValueError を発生させる
+    except (httpx2.HTTPError, ValueError) as e:
+        raise HarvestError(str(e) or type(e).__name__) from e
+
+
 def migrate(
     base_url,
     metadata_prefix,
@@ -224,17 +271,21 @@ def migrate(
     metadata_only,
     retries: int = DOWNLOAD_RETRIES,
     cc_only: bool = False,
+    timeout: float = OAI_TIMEOUT,
 ) -> list[DownloadProblem]:
     """移行元のOAI-PMHから資料のメタデータとファイルを取得し、export_dir に保存する
 
-    ファイルのダウンロードに一時的な問題で失敗した場合は、retries 回まで再試行する。
+    OAI-PMHのリクエストやファイルのダウンロードに一時的な問題で失敗した場合は、retries 回まで再試行する。
+    timeout はOAI-PMHのリクエストのタイムアウト（秒）。資料の一覧を取得できなければ HarvestError を発生させる。
     cc_only が True の場合、クリエイティブ・コモンズ・ライセンスまたは
     パブリックドメインの資料のみを移行し、それ以外の資料はメタデータも保存しない。
     ダウンロードできなかったファイルの一覧を返す
     """
     problems: list[DownloadProblem] = []
-    scythe = Scythe(base_url)
-    records = scythe.list_records(
+    records = harvest_records(
+        base_url,
+        timeout,
+        retries,
         metadata_prefix=metadata_prefix,
         from_=date_from,
         until=date_until,
