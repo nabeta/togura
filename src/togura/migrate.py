@@ -40,7 +40,8 @@ class DownloadProblem:
 
     error が True の場合は、再試行しても通信の失敗やファイルの大きさの不一致、
     サーバのエラー（HTTPのステータスコード 429・5xx）が続き、ファイルが正しく保存できなかったもの。
-    False の場合は、それ以外の200以外のステータスコードでスキップしたもの（アクセスが制限されたファイルなど）
+    False の場合は、それ以外の200以外のステータスコードや、ログイン画面などへの転送でスキップしたもの
+    （アクセスが制限されたファイルなど）
     """
 
     url: str
@@ -65,7 +66,7 @@ class DownloadError(Exception):
 
 
 class DownloadSkipped(Exception):
-    """HTTPのステータスコードが200以外のため、ファイルをダウンロードしなかった"""
+    """HTTPのステータスコードが200以外、またはログイン画面などに転送されたため、ファイルをダウンロードしなかった"""
 
 
 def download_filename(url: str) -> str:
@@ -81,18 +82,36 @@ def download_filename(url: str) -> str:
     return filename
 
 
+def is_redirected_to_page(response, filename: str) -> bool:
+    """リダイレクト先が、ファイルではなくログイン画面などのHTMLのページか
+
+    アクセスが制限されたファイルの場合、ログイン画面に転送してステータスコード 200 を返すサーバがあるため、
+    HTMLではないファイルがHTMLのページに転送された場合は、ファイルとして扱わない
+    """
+    if not response.history or filename.lower().endswith((".html", ".htm", ".xhtml")):
+        return False
+    content_type = response.headers.get("Content-Type", "").split(";")[0]
+    return content_type.strip().lower() in {"text/html", "application/xhtml+xml"}
+
+
 def download_file(url: str, dir_name: str) -> str:
     """ファイルをダウンロードし、資料のフォルダに保存したファイルのパスを返す
 
     途中で失敗したファイルが残らないよう、同じフォルダの隠しファイル（.<ファイル名>.<ランダムな文字列>.part）に
     保存し、受信したデータの大きさが Content-Length と一致した場合のみ、本来のファイル名に変更する。
-    失敗した場合、同じ名前の保存済みのファイルは変更しない
+    失敗した場合、同じ名前の保存済みのファイルは変更しない。
+    リダイレクトされた場合は転送先からダウンロードし、ファイル名には転送元のURL（url）のものを使用する
     """
-    path = os.path.join(dir_name, download_filename(url))
+    filename = download_filename(url)
+    path = os.path.join(dir_name, filename)
     try:
         response = requests.get(
-            url, allow_redirects=False, stream=True, timeout=DOWNLOAD_TIMEOUT
+            url, allow_redirects=True, stream=True, timeout=DOWNLOAD_TIMEOUT
         )
+    except requests.TooManyRedirects as e:
+        raise DownloadError(
+            f"リダイレクトの回数が多すぎます（{e}）", retryable=False
+        ) from e
     except requests.RequestException as e:
         raise DownloadError(f"接続に失敗しました（{e}）") from e
 
@@ -106,9 +125,13 @@ def download_file(url: str, dir_name: str) -> str:
             raise DownloadSkipped(
                 f"HTTPのステータスコードが {response.status_code} です"
             )
+        if is_redirected_to_page(response, filename):
+            raise DownloadSkipped(
+                "ファイルではなく、ログイン画面などのHTMLのページに転送されました"
+            )
 
         fd, part_path = tempfile.mkstemp(
-            dir=dir_name, prefix=f".{os.path.basename(path)}.", suffix=".part"
+            dir=dir_name, prefix=f".{filename}.", suffix=".part"
         )
         try:
             with open(fd, "wb") as file:
