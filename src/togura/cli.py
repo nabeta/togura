@@ -579,7 +579,9 @@ def migrate(
         help="移行対象の終了日",
     ),
     metadata_prefix: str = typer.Option(
-        "jpcoar_1.0", "--metadata-prefix", help="移行元のmetadataPrefix"
+        "jpcoar_2.0",
+        "--metadata-prefix",
+        help="移行元のmetadataPrefix。移行元が jpcoar_2.0 に対応していない場合は jpcoar_1.0 を指定する",
     ),
     metadata_only: bool = typer.Option(
         False, "--metadata-only", is_flag=True, help="メタデータのみをダウンロードする"
