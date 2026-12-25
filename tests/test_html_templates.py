@@ -576,7 +576,33 @@ def test_index_entry_dates(env):
     )
     [item] = parse(source).iter("li")
     assert item.text() == (
-        "99 [article] 著者 . 最小のタイトル Issued: 2015-10-01 Available: 2016-04-01"
+        "99 [article] 著者. 最小のタイトル Issued: 2015-10-01 Available: 2016-04-01"
+    )
+
+
+@pytest.mark.parametrize("template", ["index.j2", "index_page.j2"])
+def test_index_entry_separates_creators(env, template):
+    """作成者をセミコロンで区切り、それぞれの最初の名前のみを表示する"""
+    entry = minimal_entry(
+        creator=[
+            {
+                "creator_name": [
+                    {"lang": "ja", "name": "田辺, 浩介"},
+                    {"lang": "en", "name": "Tanabe, Kosuke"},
+                ]
+            },
+            {"creator_name": []},
+            {"name_identifier": []},
+            {"creator_name": [{"lang": "ja", "name": "武田, 英明"}]},
+            {"creator_name": [{"lang": "en", "name": "A & <b>B</b>"}]},
+        ]
+    )
+    source = env.get_template(template).render(
+        entries=[entry], total_pages=1, page=1, per_page=100, site_name=SITE_NAME
+    )
+    [item] = parse(source).iter("li")
+    assert item.text() == (
+        "99 [article] 田辺, 浩介; 武田, 英明; A & <b>B</b>. 最小のタイトル"
     )
 
 
