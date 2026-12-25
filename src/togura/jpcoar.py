@@ -9,7 +9,6 @@ from urllib.parse import urljoin, urlparse
 DATA_DIR = "data"
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.DEBUG)
 
 ns = {
     "jpcoar": "https://github.com/JPCOAR/schema/blob/master/2.0/",

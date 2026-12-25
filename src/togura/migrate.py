@@ -4,7 +4,7 @@ import tempfile
 import time
 from contextlib import closing
 from dataclasses import dataclass
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 from urllib.parse import urlparse
 
 import httpx2
@@ -13,7 +13,7 @@ from oaipmh_scythe.config import HTTPConfig, RetryConfig
 from ruamel.yaml import YAML
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 # OAI-PMHのリクエストのタイムアウト（秒）の初期値。接続まで、およびデータの受信の間隔の上限
 OAI_TIMEOUT = 120
@@ -1525,9 +1525,9 @@ def migrate(
                 ):
                     try:
                         download_file_with_retry(client, file_uri, dir_name, retries)
-                        logger.debug(f"downloaded {file_uri}")
+                        logger.info(f"downloaded {file_uri}")
                     except DownloadSkipped as e:
-                        logger.debug(f"skipped {file_uri}: {e}")
+                        logger.info(f"skipped {file_uri}: {e}")
                         problems.append(
                             DownloadProblem(file_uri, dir_name, str(e), error=False)
                         )
@@ -1547,7 +1547,7 @@ def migrate(
             file.write(
                 "# yaml-language-server: $schema=../../schema/jpcoar.json\n\n" + content
             )
-        logger.debug(f"created {dir_name}/jpcoar20.yaml")
+        logger.info(f"created {dir_name}/jpcoar20.yaml")
 
     client.close()
     return problems

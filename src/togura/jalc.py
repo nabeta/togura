@@ -2,7 +2,7 @@ import datetime
 import os
 import re
 import xml.etree.ElementTree as ET
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 from urllib.parse import urljoin
 
 from ruamel.yaml import YAML
@@ -10,7 +10,7 @@ from ruamel.yaml import YAML
 from togura.config import Config
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 # JaLCのXSDスキーマでの文字数の上限
 ABSTRACT_MAX_LENGTH = 4000

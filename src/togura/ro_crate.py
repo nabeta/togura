@@ -5,7 +5,7 @@ import os
 import re
 import tempfile
 import xml.etree.ElementTree as ET
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 
 import iso639
 from rocrate.model.contextentity import ContextEntity
@@ -18,7 +18,7 @@ from togura.fixity import sha256_of
 from togura.jpcoar import DATA_DIR
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 
 def file_sha256(file, record):

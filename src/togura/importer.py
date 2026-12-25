@@ -1,6 +1,6 @@
 import math
 import re
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -17,7 +17,7 @@ from togura import cinii
 from togura.config import Config
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 
 # jpcoar20.yaml の先頭に記述する、VSCodeでのメタデータのチェックのための記述
@@ -136,7 +136,7 @@ def write_entry(work_dir, entry_id, entry):
     with open(path, "w", encoding="utf-8") as f:
         f.write(YAML_SCHEMA_HEADER)
         YAML().dump(entry, f)
-    logger.debug(f"created {path}")
+    logger.info(f"created {path}")
     return path
 
 
