@@ -1468,7 +1468,8 @@ def migrate(
                 r'[<>:"/\\|?*]', "_", " ".join(titles[0]["title"].splitlines())[:50]
             ).strip()
 
-        dir_name = f"./{export_dir}/{identifier}_{title}"
+        # export_dir が絶対パスの場合、os.path.join は "." を無視する
+        dir_name = f"{os.path.join('.', export_dir)}/{identifier}_{title}"
         os.makedirs(dir_name, exist_ok=True)
 
         # ファイルのダウンロード
