@@ -269,3 +269,68 @@ def test_setup_skip_config_keeps_existing_config(tmp_path, monkeypatch):
     result = runner.invoke(app, ["setup", "--skip-config"])
     assert result.exit_code == 0, result.output
     assert snapshot(tmp_path) == before
+
+
+# --- --update-templates ---
+
+
+def test_setup_update_templates(tmp_path, monkeypatch):
+    """内容の異なるテンプレートのみを、バックアップしてから更新する"""
+    monkeypatch.chdir(tmp_path)
+    run_setup()
+    before = snapshot(tmp_path)
+    templates = tmp_path / "templates"
+    edited = {
+        "index.j2": b"old index",
+        "style.css": b"old style",
+        # 画像ファイルとパッケージにないファイルは更新しない
+        "images/logo.png": b"my logo",
+        "head_custom.html": b"my head",
+        "my_template.j2": b"mine",
+    }
+    for name, content in edited.items():
+        (templates / name).write_bytes(content)
+    (templates / "show.j2").unlink()
+
+    with patch("builtins.input", side_effect=AssertionError):
+        result = runner.invoke(app, ["setup", "--update-templates"])
+    assert result.exit_code == 0, result.output
+    assert "2件のテンプレートを更新しました" in result.output
+
+    [backup_dir] = (tmp_path / "templates_backup").iterdir()
+    assert snapshot(backup_dir) == {
+        "index.j2": b"old index",
+        "style.css": b"old style",
+    }
+    after = snapshot(tmp_path)
+    expected = before | {
+        f"templates/{name}": edited[name]
+        for name in ["images/logo.png", "head_custom.html", "my_template.j2"]
+    }
+    assert {
+        name: content
+        for name, content in after.items()
+        if not name.startswith("templates_backup/")
+    } == expected
+
+
+def test_setup_update_templates_up_to_date(tmp_path, monkeypatch):
+    """すべて最新の場合は、バックアップを作成しない"""
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["setup", "repo", "--skip-config"])
+    before = snapshot(tmp_path)
+    result = runner.invoke(app, ["setup", "repo", "--update-templates"])
+    assert result.exit_code == 0, result.output
+    assert "テンプレートはすべて最新です" in result.output
+    assert snapshot(tmp_path) == before
+    assert not (tmp_path / "repo" / "templates_backup").exists()
+
+
+def test_setup_does_not_update_templates_by_default(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["setup", "--skip-config"])
+    index = tmp_path / "templates" / "index.j2"
+    index.write_text("edited", encoding="utf-8")
+    result = runner.invoke(app, ["setup", "--skip-config"])
+    assert result.exit_code == 0, result.output
+    assert index.read_text(encoding="utf-8") == "edited"
