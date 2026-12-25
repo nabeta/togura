@@ -326,9 +326,10 @@ def jalc_classification(entry):
 
 
 def add_creator(entry, root, content):
-    creator_list = ET.SubElement(content, "creator_list")
-    for i, creator in enumerate(entry["creator"]):
-        add_person(creator_list, "creator", i, creator, "creator_name")
+    if entry.get("creator"):
+        creator_list = ET.SubElement(content, "creator_list")
+        for i, creator in enumerate(entry["creator"]):
+            add_person(creator_list, "creator", i, creator, "creator_name")
 
     return root
 

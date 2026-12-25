@@ -718,7 +718,9 @@ def add_creator(entry, root):
                 )
                 elem_creator_alternative.text = creator_alternative["name"]
                 if creator_alternative.get("lang") is not None:
-                    elem_creator_alternative.set("xml:lang", given_name["lang"])
+                    elem_creator_alternative.set(
+                        "xml:lang", creator_alternative["lang"]
+                    )
 
         # 作成者所属
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/3-.6
