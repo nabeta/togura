@@ -5,9 +5,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+import requests
 
 from togura import migrate
 
+SESSION = requests.Session()
 DATA = b"%PDF-1.7 " + bytes(range(256)) * 10
 HTML = b"<html>login</html>"
 # パス: (ステータスコード, Content-Type, 転送先または本文)
@@ -64,7 +66,7 @@ def server(monkeypatch):
 @pytest.mark.parametrize("name", ["moved.pdf", "twice.pdf"])
 def test_follows_redirect(server, tmp_path, name):
     """転送先からダウンロードし、転送元のURLのファイル名で保存する"""
-    path = migrate.download_file(f"{server.url}/files/{name}", str(tmp_path))
+    path = migrate.download_file(SESSION, f"{server.url}/files/{name}", str(tmp_path))
     assert path == str(tmp_path / name)
     assert (tmp_path / name).read_bytes() == DATA
     assert os.listdir(tmp_path) == [name]
@@ -74,24 +76,26 @@ def test_skips_redirect_to_login_page(server, tmp_path):
     """ログイン画面のHTMLを、本文ファイルとして保存しない"""
     (tmp_path / "restricted.pdf").write_bytes(b"saved")
     with pytest.raises(migrate.DownloadSkipped, match="ログイン画面など"):
-        migrate.download_file(f"{server.url}/files/restricted.pdf", str(tmp_path))
+        migrate.download_file(
+            SESSION, f"{server.url}/files/restricted.pdf", str(tmp_path)
+        )
     assert os.listdir(tmp_path) == ["restricted.pdf"]
     assert (tmp_path / "restricted.pdf").read_bytes() == b"saved"
 
 
 def test_html_file_can_be_redirected(server, tmp_path):
-    migrate.download_file(f"{server.url}/files/page.html", str(tmp_path))
+    migrate.download_file(SESSION, f"{server.url}/files/page.html", str(tmp_path))
     assert (tmp_path / "page.html").read_bytes() == HTML
 
 
 def test_content_type_is_ignored_without_redirect(server, tmp_path):
-    migrate.download_file(f"{server.url}/files/direct.pdf", str(tmp_path))
+    migrate.download_file(SESSION, f"{server.url}/files/direct.pdf", str(tmp_path))
     assert (tmp_path / "direct.pdf").read_bytes() == DATA
 
 
 def test_redirect_to_missing_file(server, tmp_path):
     with pytest.raises(migrate.DownloadSkipped, match="404"):
-        migrate.download_file(f"{server.url}/files/missing.pdf", str(tmp_path))
+        migrate.download_file(SESSION, f"{server.url}/files/missing.pdf", str(tmp_path))
     assert os.listdir(tmp_path) == []
 
 
@@ -99,13 +103,17 @@ def test_retries_error_after_redirect(server, tmp_path):
     """転送先のサーバが混雑している場合は、元のURLから再試行する"""
     with pytest.raises(migrate.DownloadError, match="503"):
         migrate.download_file_with_retry(
-            f"{server.url}/files/busy.pdf", str(tmp_path), 1, sleep=lambda _: None
+            SESSION,
+            f"{server.url}/files/busy.pdf",
+            str(tmp_path),
+            1,
+            sleep=lambda _: None,
         )
     assert server.paths == ["/files/busy.pdf", "/busy"] * 2
 
 
 def test_redirect_loop_is_not_retried(server, tmp_path):
     with pytest.raises(migrate.DownloadError, match="リダイレクトの回数") as e:
-        migrate.download_file(f"{server.url}/files/loop.pdf", str(tmp_path))
+        migrate.download_file(SESSION, f"{server.url}/files/loop.pdf", str(tmp_path))
     assert not e.value.retryable
     assert os.listdir(tmp_path) == []
