@@ -17,7 +17,7 @@ def page(number, token=""):
     """資料を1件含む ListRecords のレスポンス"""
     xml = f"""<OAI-PMH xmlns="{OAI}"><ListRecords><record><header>
     <identifier>oai:repo.example.jp:{number}</identifier><datestamp>2025-01-01</datestamp>
-    </header><metadata><jpcoar xmlns="https://github.com/JPCOAR/schema/blob/master/1.0/"/></metadata></record><resumptionToken>{token}</resumptionToken></ListRecords></OAI-PMH>"""
+    </header><metadata><jpcoar xmlns="https://github.com/JPCOAR/schema/blob/master/2.0/"/></metadata></record><resumptionToken>{token}</resumptionToken></ListRecords></OAI-PMH>"""
     return httpx2.Response(200, text=xml)
 
 
@@ -118,3 +118,18 @@ def test_migrate_command_timeout(server, tmp_path, monkeypatch):
 def test_migrate_command_rejects_zero_timeout():
     args = ["migrate", "--base-url", BASE_URL, "--export-dir", "x", "--timeout", "0"]
     assert CliRunner().invoke(app, args).exit_code == 2
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [([], "jpcoar_2.0"), (["--metadata-prefix", "jpcoar_1.0"], "jpcoar_1.0")],
+)
+def test_migrate_command_metadata_prefix(
+    server, tmp_path, monkeypatch, options, expected
+):
+    """指定しない場合は jpcoar_2.0 を取得する"""
+    server.responses = [page(1)]
+    monkeypatch.chdir(tmp_path)
+    args = ["migrate", "--base-url", BASE_URL, "--export-dir", "x", *options]
+    assert CliRunner().invoke(app, args).exit_code == 0
+    assert [q["metadataPrefix"] for q in server.queries] == [expected]
