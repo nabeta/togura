@@ -13,6 +13,7 @@ from togura import migrate
 from togura.cli import app
 
 FILE_URL = "https://repo.example.jp/files/1/fulltext.pdf"
+SESSION = requests.Session()
 DATA = b"%PDF-1.7 " + bytes(range(256)) * 10
 
 
@@ -58,14 +59,14 @@ def no_sleep(monkeypatch):
 
 @pytest.fixture
 def get():
-    with patch.object(migrate.requests, "get") as get:
+    with patch.object(migrate.requests.Session, "get") as get:
         yield get
 
 
 def test_download_file(tmp_path, get):
     response = FakeResponse(chunks_of(DATA), headers={"Content-Length": len(DATA)})
     get.return_value = response
-    path = migrate.download_file(FILE_URL, str(tmp_path))
+    path = migrate.download_file(SESSION, FILE_URL, str(tmp_path))
 
     assert path == str(tmp_path / "fulltext.pdf")
     assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
@@ -83,7 +84,7 @@ def test_download_file(tmp_path, get):
 
 def test_download_file_without_content_length(tmp_path, get):
     get.return_value = FakeResponse(chunks_of(DATA))
-    migrate.download_file(FILE_URL, str(tmp_path))
+    migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
 
 
@@ -93,7 +94,7 @@ def test_download_file_permissions(tmp_path, get):
     get.return_value = FakeResponse([DATA])
     old_umask = os.umask(0o022)
     try:
-        migrate.download_file(FILE_URL, str(tmp_path))
+        migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     finally:
         os.umask(old_umask)
     assert stat.S_IMODE((tmp_path / "fulltext.pdf").stat().st_mode) == 0o644
@@ -102,7 +103,7 @@ def test_download_file_permissions(tmp_path, get):
 def test_download_file_uses_url_path_as_filename(tmp_path, get):
     """クエリ文字列はファイル名に含めない"""
     get.return_value = FakeResponse([DATA])
-    path = migrate.download_file(f"{FILE_URL}?download=1", str(tmp_path))
+    path = migrate.download_file(SESSION, f"{FILE_URL}?download=1", str(tmp_path))
     assert path == str(tmp_path / "fulltext.pdf")
 
 
@@ -112,7 +113,7 @@ def test_download_file_too_short(tmp_path, get):
         chunks_of(DATA[:500]), headers={"Content-Length": str(len(DATA))}
     )
     with pytest.raises(migrate.DownloadError, match=f"Content-Length（{len(DATA)}"):
-        migrate.download_file(FILE_URL, str(tmp_path))
+        migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     assert leftover_files(tmp_path) == []
 
 
@@ -121,14 +122,14 @@ def test_download_file_error_while_receiving(tmp_path, get):
         chunks_of(DATA[:500]), error=requests.exceptions.ChunkedEncodingError("切断")
     )
     with pytest.raises(migrate.DownloadError, match="受信中に失敗しました"):
-        migrate.download_file(FILE_URL, str(tmp_path))
+        migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     assert leftover_files(tmp_path) == []
 
 
 def test_download_file_unexpected_error_removes_part_file(tmp_path, get):
     get.return_value = FakeResponse([DATA[:500]], error=KeyboardInterrupt())
     with pytest.raises(KeyboardInterrupt):
-        migrate.download_file(FILE_URL, str(tmp_path))
+        migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     assert leftover_files(tmp_path) == []
 
 
@@ -137,7 +138,7 @@ def test_download_file_failure_keeps_existing_file(tmp_path, get):
     (tmp_path / "fulltext.pdf").write_bytes(DATA)
     get.return_value = FakeResponse([b"%PDF"], headers={"Content-Length": "1000"})
     with pytest.raises(migrate.DownloadError):
-        migrate.download_file(FILE_URL, str(tmp_path))
+        migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
     assert leftover_files(tmp_path) == ["fulltext.pdf"]
 
@@ -145,7 +146,7 @@ def test_download_file_failure_keeps_existing_file(tmp_path, get):
 def test_download_file_connection_error(tmp_path, get):
     get.side_effect = requests.exceptions.ConnectTimeout("タイムアウト")
     with pytest.raises(migrate.DownloadError, match="接続に失敗しました"):
-        migrate.download_file(FILE_URL, str(tmp_path))
+        migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     assert leftover_files(tmp_path) == []
 
 
@@ -154,7 +155,7 @@ def test_download_file_compressed_response(tmp_path, get):
     get.return_value = FakeResponse(
         [DATA], headers={"Content-Length": "100", "Content-Encoding": "gzip"}
     )
-    migrate.download_file(FILE_URL, str(tmp_path))
+    migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
 
 
@@ -162,7 +163,7 @@ def test_download_file_compressed_response(tmp_path, get):
 def test_download_file_skips_non_ok_status(tmp_path, get, status_code):
     get.return_value = FakeResponse([b"<html>"], status_code=status_code)
     with pytest.raises(migrate.DownloadSkipped, match=str(status_code)):
-        migrate.download_file(FILE_URL, str(tmp_path))
+        migrate.download_file(SESSION, FILE_URL, str(tmp_path))
     assert leftover_files(tmp_path) == []
 
 
@@ -177,7 +178,7 @@ def test_download_file_skips_non_ok_status(tmp_path, get, status_code):
 )
 def test_download_file_rejects_unsafe_filename(tmp_path, get, url):
     with pytest.raises(migrate.DownloadError, match="ファイル名"):
-        migrate.download_file(url, str(tmp_path))
+        migrate.download_file(SESSION, url, str(tmp_path))
     get.assert_not_called()
 
 
@@ -351,7 +352,9 @@ def ok_response():
 def test_retry_succeeds_after_temporary_failure(tmp_path, get, failure):
     get.side_effect = [failure, ok_response()]
     sleeps = Sleeps()
-    path = migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=sleeps)
+    path = migrate.download_file_with_retry(
+        SESSION, FILE_URL, str(tmp_path), sleep=sleeps
+    )
     assert (tmp_path / "fulltext.pdf").read_bytes() == DATA
     assert path == str(tmp_path / "fulltext.pdf")
     assert sleeps == [2]
@@ -363,7 +366,7 @@ def test_retry_gives_up(tmp_path, get):
     get.side_effect = [FakeResponse([], status_code=503) for _ in range(4)]
     sleeps = Sleeps()
     with pytest.raises(migrate.DownloadError) as excinfo:
-        migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=sleeps)
+        migrate.download_file_with_retry(SESSION, FILE_URL, str(tmp_path), sleep=sleeps)
     assert str(excinfo.value) == "HTTPのステータスコードが 503 です（4回試行しました）"
     # 待ち時間は2秒・4秒・8秒と倍にする
     assert sleeps == [2, 4, 8]
@@ -376,7 +379,7 @@ def test_retry_count(tmp_path, get):
     sleeps = Sleeps()
     with pytest.raises(migrate.DownloadError, match="6回試行しました"):
         migrate.download_file_with_retry(
-            FILE_URL, str(tmp_path), retries=5, sleep=sleeps
+            SESSION, FILE_URL, str(tmp_path), retries=5, sleep=sleeps
         )
     # 待ち時間の上限は60秒
     assert sleeps == [2, 4, 8, 16, 32]
@@ -387,7 +390,7 @@ def test_no_retry(tmp_path, get):
     sleeps = Sleeps()
     with pytest.raises(migrate.DownloadError) as excinfo:
         migrate.download_file_with_retry(
-            FILE_URL, str(tmp_path), retries=0, sleep=sleeps
+            SESSION, FILE_URL, str(tmp_path), retries=0, sleep=sleeps
         )
     assert str(excinfo.value) == "HTTPのステータスコードが 503 です"
     assert sleeps == []
@@ -403,7 +406,7 @@ def test_retry_after_header(tmp_path, get, retry_after, expected):
         ok_response(),
     ]
     sleeps = Sleeps()
-    migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=sleeps)
+    migrate.download_file_with_retry(SESSION, FILE_URL, str(tmp_path), sleep=sleeps)
     assert sleeps == [expected]
 
 
@@ -412,7 +415,7 @@ def test_no_retry_for_non_temporary_status(tmp_path, get, status_code):
     get.side_effect = [FakeResponse([], status_code=status_code)]
     sleeps = Sleeps()
     with pytest.raises(migrate.DownloadSkipped):
-        migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=sleeps)
+        migrate.download_file_with_retry(SESSION, FILE_URL, str(tmp_path), sleep=sleeps)
     assert sleeps == []
     assert get.call_count == 1
 
@@ -421,7 +424,7 @@ def test_no_retry_for_unsafe_filename(tmp_path, get):
     sleeps = Sleeps()
     with pytest.raises(migrate.DownloadError, match="ファイル名"):
         migrate.download_file_with_retry(
-            "https://repo.example.jp/files/1/", str(tmp_path), sleep=sleeps
+            SESSION, "https://repo.example.jp/files/1/", str(tmp_path), sleep=sleeps
         )
     assert sleeps == []
     get.assert_not_called()
@@ -431,7 +434,9 @@ def test_retry_keeps_existing_file_on_failure(tmp_path, get):
     (tmp_path / "fulltext.pdf").write_bytes(b"saved")
     get.side_effect = [FakeResponse([], status_code=500) for _ in range(4)]
     with pytest.raises(migrate.DownloadError):
-        migrate.download_file_with_retry(FILE_URL, str(tmp_path), sleep=Sleeps())
+        migrate.download_file_with_retry(
+            SESSION, FILE_URL, str(tmp_path), sleep=Sleeps()
+        )
     assert (tmp_path / "fulltext.pdf").read_bytes() == b"saved"
 
 

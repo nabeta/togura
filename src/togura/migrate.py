@@ -112,18 +112,22 @@ def is_redirected_to_page(response, filename: str) -> bool:
     return content_type.strip().lower() in {"text/html", "application/xhtml+xml"}
 
 
-def download_file(url: str, dir_name: str) -> str:
+def download_file(session: requests.Session, url: str, dir_name: str) -> str:
     """ファイルをダウンロードし、資料のフォルダに保存したファイルのパスを返す
 
     途中で失敗したファイルが残らないよう、同じフォルダの隠しファイル（.<ファイル名>.<ランダムな文字列>.part）に
     保存し、受信したデータの大きさが Content-Length と一致した場合のみ、本来のファイル名に変更する。
     失敗した場合、同じ名前の保存済みのファイルは変更しない。
-    リダイレクトされた場合は転送先からダウンロードし、ファイル名には転送元のURL（url）のものを使用する
+    リダイレクトされた場合は転送先からダウンロードし、ファイル名には転送元のURL（url）のものを使用する。
+    接続を再利用する（keep-alive）ため、複数のファイルで同じ session を使用する
     """
+    # ほかのファイルのダウンロードで受け取ったCookieを送信しない。
+    # リダイレクトの途中で受け取ったCookieは、同じファイルのダウンロードの中では使用される
+    session.cookies.clear()
     filename = download_filename(url)
     path = os.path.join(dir_name, filename)
     try:
-        response = requests.get(
+        response = session.get(
             url, allow_redirects=True, stream=True, timeout=DOWNLOAD_TIMEOUT
         )
     except requests.TooManyRedirects as e:
@@ -185,7 +189,11 @@ def retry_after_seconds(response) -> float | None:
 
 
 def download_file_with_retry(
-    url: str, dir_name: str, retries: int = DOWNLOAD_RETRIES, sleep=None
+    session: requests.Session,
+    url: str,
+    dir_name: str,
+    retries: int = DOWNLOAD_RETRIES,
+    sleep=None,
 ) -> str:
     """ファイルをダウンロードし、一時的な問題で失敗した場合は retries 回まで再試行する
 
@@ -198,7 +206,7 @@ def download_file_with_retry(
     attempts = retries + 1
     for attempt in range(1, attempts + 1):
         try:
-            return download_file(url, dir_name)
+            return download_file(session, url, dir_name)
         except DownloadError as e:
             if not e.retryable or attempt == attempts:
                 if attempt > 1:
@@ -305,6 +313,7 @@ def migrate(
     ダウンロードできなかったファイルの一覧を返す
     """
     problems: list[DownloadProblem] = []
+    session = requests.Session()
     records = harvest_records(
         base_url,
         timeout,
@@ -1505,7 +1514,7 @@ def migrate(
                     and urlparse(file_uri).scheme == urlparse(base_url).scheme
                 ):
                     try:
-                        download_file_with_retry(file_uri, dir_name, retries)
+                        download_file_with_retry(session, file_uri, dir_name, retries)
                         logger.debug(f"downloaded {file_uri}")
                     except DownloadSkipped as e:
                         logger.debug(f"skipped {file_uri}: {e}")
@@ -1530,6 +1539,7 @@ def migrate(
             )
         logger.debug(f"created {dir_name}/jpcoar20.yaml")
 
+    session.close()
     return problems
 
 
