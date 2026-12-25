@@ -9,8 +9,9 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "habanero>=2.3.0",
+    "httpx2>=2.0.0",
     "more-itertools>=10.8.0",
-    "oaipmh-scythe>=0.13.0",
+    "oaipmh-scythe>=0.16.0",
     "openpyxl>=3.1.5",
     "pandas>=2.3.3",
     "pillow>=13.0.0",

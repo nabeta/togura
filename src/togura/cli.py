@@ -594,23 +594,43 @@ def migrate(
         migrate_repository.DOWNLOAD_RETRIES,
         "--retries",
         min=0,
-        help="ファイルのダウンロードに失敗した場合に再試行する回数。0を指定すると再試行しない",
+        help="資料の一覧の取得やファイルのダウンロードに失敗した場合に再試行する回数。0を指定すると再試行しない",
+    ),
+    timeout: int = typer.Option(
+        migrate_repository.OAI_TIMEOUT,
+        "--timeout",
+        min=1,
+        help="資料の一覧を取得する際に、移行元のサーバの応答を待つ時間（秒）",
     ),
 ):
     """
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
     """
 
-    problems = migrate_repository.migrate(
-        base_url,
-        metadata_prefix,
-        date_from,
-        date_until,
-        export_dir,
-        metadata_only,
-        retries=retries,
-        cc_only=cc_only,
-    )
+    try:
+        problems = migrate_repository.migrate(
+            base_url,
+            metadata_prefix,
+            date_from,
+            date_until,
+            export_dir,
+            metadata_only,
+            retries=retries,
+            cc_only=cc_only,
+            timeout=timeout,
+        )
+    except migrate_repository.HarvestError as e:
+        if e.timed_out:
+            advice = (
+                "--timeout の値を大きくするか、--date-from と --date-until で"
+                "対象の期間を短くして、再度 migrate コマンドを実行してください。"
+            )
+        else:
+            advice = "--base-url の値を確認するか、時間をおいて、再度 migrate コマンドを実行してください。"
+        exit_with_error(
+            f"移行元のリポジトリから資料の一覧を取得できませんでした（{e}）。"
+            f"移行は途中で終了しています。{advice}"
+        )
 
     skipped = [problem for problem in problems if not problem.error]
     errors = [problem for problem in problems if problem.error]

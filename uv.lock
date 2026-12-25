@@ -6,10 +6,10 @@ resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
-    "python_full_version < '3.12' and sys_platform == 'emscripten'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.12' and sys_platform == 'win32'",
+    "python_full_version < '3.12' and sys_platform == 'emscripten'",
     "python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
@@ -1478,6 +1478,7 @@ version = "0.1.0b4"
 source = { editable = "." }
 dependencies = [
     { name = "habanero" },
+    { name = "httpx2" },
     { name = "more-itertools" },
     { name = "oaipmh-scythe" },
     { name = "openpyxl" },
@@ -1505,8 +1506,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "habanero", specifier = ">=2.3.0" },
+    { name = "httpx2", specifier = ">=2.0.0" },
     { name = "more-itertools", specifier = ">=10.8.0" },
-    { name = "oaipmh-scythe", specifier = ">=0.13.0" },
+    { name = "oaipmh-scythe", specifier = ">=0.16.0" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pandas", specifier = ">=2.3.3" },
     { name = "pillow", specifier = ">=13.0.0" },
