@@ -23,6 +23,7 @@ class FakeResponse:
     """
 
     def __init__(self, chunks, status_code=200, headers=None, error=None):
+        self.history = []
         self.chunks = chunks
         self.status_code = status_code
         self.headers = requests.structures.CaseInsensitiveDict(headers or {})
@@ -74,7 +75,7 @@ def test_download_file(tmp_path, get):
     # 大きなファイルをメモリに読み込まないよう、ストリームで受信し、タイムアウトを設定する
     get.assert_called_once_with(
         FILE_URL,
-        allow_redirects=False,
+        allow_redirects=True,
         stream=True,
         timeout=migrate.DOWNLOAD_TIMEOUT,
     )
