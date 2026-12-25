@@ -228,6 +228,19 @@ def test_generate_without_identifier_registration(project):
     assert not generate_jalc(project, entry).exists()
 
 
+@pytest.mark.parametrize("creator", [None, []])
+def test_generate_without_creator(project, creator):
+    """作成者のない資料では、creator_list を出力しない"""
+    entry = load_sample("01_departmental_bulletin_paper_oa")
+    if creator is None:
+        del entry["creator"]
+    else:
+        entry["creator"] = creator
+    xml_path = generate_jalc(project, entry)
+    assert ET.parse(xml_path).find(".//creator_list") is None
+    validate_with_schema_if_available(xml_path)
+
+
 def test_generate_unsupported_type(project):
     """JaLCのコンテンツ種別に対応しない資源タイプは出力しない"""
     entry = load_sample("12_digital_archive")

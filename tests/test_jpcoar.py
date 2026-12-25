@@ -67,6 +67,32 @@ def test_creator_type_is_per_creator():
     assert [c.get("creatorType") for c in creators] == ["編", "訳", None]
 
 
+@pytest.mark.parametrize(
+    "given_name", [{}, {"given_name": [{"name": "浩介", "lang": "ja"}]}]
+)
+def test_creator_alternative_lang(given_name):
+    """別名の言語には、作成者名（given_name）ではなく別名の言語を使用する"""
+    [creator] = build_creators(
+        [
+            given_name
+            | {
+                "creator_alternative": [
+                    {"name": "Kosuke", "lang": "en"},
+                    {"name": "コウスケ", "lang": "ja-Kana"},
+                    {"name": "K"},
+                ]
+            }
+        ]
+    )
+    alternatives = creator.findall(f"{{{jpcoar.ns['jpcoar']}}}creatorAlternative")
+    lang = "{http://www.w3.org/XML/1998/namespace}lang"
+    assert [(a.text, a.get(lang)) for a in alternatives] == [
+        ("Kosuke", "en"),
+        ("コウスケ", "ja-Kana"),
+        ("K", None),
+    ]
+
+
 def test_generate():
     yaml = YAML()
     files = sorted(

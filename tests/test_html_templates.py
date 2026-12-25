@@ -206,6 +206,8 @@ def test_index_escapes_metadata(env):
     doc = parse(source)
     assert not list(doc.iter("i"))
     assert "<i>斜体</i>" in doc.text()
+
+
 def highwire_tags(doc):
     """Google Scholar向けのHighwire Pressタグを、(name, content) の組の一覧で返す"""
     return [
@@ -556,6 +558,29 @@ def test_index(env, sample_entries):
     for entry, item in zip(sample_entries, items, strict=True):
         assert f"[{entry['type']}]" in item.text()
         assert " ".join(entry["title"][0]["title"].split()) in item.text()
+
+
+def test_relation_without_identifier(env):
+    """関連識別子のない関連情報があっても、詳細画面を出力する"""
+    url = "https://doi.org/10.1234/example"
+    entry = minimal_entry(
+        relation=[
+            {"relation_type": "isPartOf", "related_title": [{"related_title": "x"}]},
+            {"relation_type": "isVersionOf", "related_identifier": {"identifier": url}},
+        ]
+    )
+    [relation] = field_values(render_show(env, entry), "関連情報")
+    assert [dt.text() for dt in relation.iter("dt")] == ["isPartOf", "isVersionOf"]
+    assert [a.attrs["href"] for a in relation.iter("a")] == [url]
+
+
+def test_funding_reference_without_award_number(env):
+    """研究課題番号のない助成情報があっても、詳細画面を出力する"""
+    entry = minimal_entry(
+        funding_reference=[{"funder_name": [{"lang": "ja", "funder_name": "助成機関"}]}]
+    )
+    [funding] = field_values(render_show(env, entry), "助成情報")
+    assert funding.text() == "ja 助成機関"
 
 
 def test_index_entry_dates(env):
