@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from enum import Enum
 from importlib import metadata
-from logging import DEBUG, getLogger
+from logging import INFO, basicConfig, getLogger
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -32,8 +32,9 @@ from togura.config import Config, write_config
 
 __version__ = metadata.version("togura")
 app = typer.Typer()
+basicConfig()
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 work_file_app = typer.Typer(help="資料の情報のファイルを作成します")
 app.add_typer(work_file_app, name="work-file")
@@ -741,7 +742,7 @@ def check_expired_embargo(
             entry["access_rights"] = "open access"
             with open(file, "w", encoding="utf-8") as f:
                 yaml.dump(entry, f)
-            logger.debug(f"{file}のdcterms:accessRightsをopen accessに変更しました")
+            logger.info(f"{file}のdcterms:accessRightsをopen accessに変更しました")
 
 
 class ValidateFormat(str, Enum):

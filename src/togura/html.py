@@ -1,7 +1,7 @@
 import datetime
 import shutil
 from dataclasses import dataclass
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -14,7 +14,7 @@ from togura import iiif, signposting
 from togura.config import Config
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 # トップページ（index.html）に表示する最近の登録の件数
 RECENT_ENTRIES = 10
