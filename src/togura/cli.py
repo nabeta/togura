@@ -1203,12 +1203,21 @@ def import_from_work_id(
     """
     try:
         created = importer.import_from_work_id(file)
+        stopped = None
     except importer.WorkIdFileError as e:
         typer.echo(f"エラー: {e}", err=True)
         raise typer.Exit(code=1) from e
+    except importer.ImportStoppedError as e:
+        # 途中で終了した場合も、それまでに作成したファイルを表示する
+        created, stopped = e.created, e
     for path in created:
         typer.echo(path)
     typer.echo(f"{len(created)}件のメタデータファイルを作成しました。")
+    if stopped is not None:
+        exit_with_error(
+            f"{stopped}\nメタデータの作成を途中で終了しました。再度 import コマンドを実行すると、"
+            "作成済みの資料をスキップして、残りの資料のメタデータを作成します。"
+        )
 
 
 @work_file_app.command("create-by-author-id")
@@ -1222,13 +1231,33 @@ def generate_work_id_from_author_id(
     work_id_file: Annotated[
         Path, typer.Argument(dir_okay=False, help="資料識別子一覧のExcelファイル")
     ],
+    overwrite: Annotated[
+        bool,
+        typer.Option(
+            "--overwrite",
+            help="資料識別子一覧のExcelファイルがすでにある場合に上書きします。記入した登録番号は失われます",
+        ),
+    ] = False,
 ):
     """
     著者識別子の一覧から資料識別子の一覧を作成します。
     """
+    if work_id_file.exists():
+        if work_id_file.samefile(author_id_file):
+            exit_with_error(
+                "著者識別子一覧と資料識別子一覧に同じファイルが指定されています。"
+                "資料識別子一覧には別のファイル名を指定してください。",
+                work_id_file,
+            )
+        # 記入済みの登録番号が失われないよう、指定がなければ上書きしない
+        if not overwrite:
+            exit_with_error(
+                f"{work_id_file} はすでにあります。別のファイル名を指定してください。"
+                "記入した登録番号などが失われてもよい場合は、--overwrite オプションを指定すると上書きします。"
+            )
     try:
         importer.generate_work_id_from_author_id(author_id_file, work_id_file)
-    except importer.AuthorIdFileError as e:
+    except (importer.AuthorIdFileError, importer.OpenAlexError) as e:
         typer.echo(f"エラー: {e}", err=True)
         raise typer.Exit(code=1) from e
     typer.echo(f"{work_id_file} を作成しました。")

@@ -5,7 +5,7 @@ from typing import ClassVar
 import pandas as pd
 import pytest
 import requests
-from requests import HTTPError
+from pyalex.api import QueryError
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
@@ -13,6 +13,13 @@ from togura import importer
 from togura.cli import app
 
 runner = CliRunner()
+
+
+def http_error(status_code):
+    """OpenAlexのエラーの応答"""
+    response = requests.Response()
+    response.status_code = status_code
+    return requests.HTTPError(str(status_code), response=response)
 
 
 class FakeResponse:
@@ -67,7 +74,9 @@ class FakeWorks:
 
     def __getitem__(self, doi):
         if doi not in FakeWorks.works:
-            raise HTTPError("404")
+            raise http_error(404)
+        if isinstance(FakeWorks.works[doi], Exception):
+            raise FakeWorks.works[doi]
         return FakeWorks.works[doi]
 
 
@@ -337,6 +346,101 @@ def test_create_by_author_id_missing_file(project):
     )
     assert result.exit_code == 2
     assert "missing.xlsx" in result.output
+
+
+def write_authors(project):
+    pd.DataFrame({"url": ["https://orcid.org/0000-0002-9986-7223"]}).to_excel(
+        project / "authors.xlsx", index=False
+    )
+
+
+def create_by_author_id(*args):
+    return runner.invoke(app, ["work-file", "create-by-author-id", *args])
+
+
+def test_create_by_author_id_does_not_overwrite(project, fake_works):
+    """記入済みの登録番号が失われないよう、--overwrite がなければ上書きしない"""
+    write_authors(project)
+    works = project / "works.xlsx"
+    pd.DataFrame({"id": [1001], "url": ["https://doi.org/10.5555/a"]}).to_excel(
+        works, index=False
+    )
+    before = works.read_bytes()
+    result = create_by_author_id("authors.xlsx", "works.xlsx")
+    assert result.exit_code == 1
+    assert "works.xlsx はすでにあります" in result.output
+    assert "--overwrite" in result.output
+    assert works.read_bytes() == before
+    # 外部に接続する前に確認する
+    assert fake_works.filters == []
+
+    result = create_by_author_id("authors.xlsx", "works.xlsx", "--overwrite")
+    assert result.exit_code == 0, result.output
+    assert list(pd.read_excel(works).columns) == importer.WORK_ID_COLUMNS
+
+
+def test_create_by_author_id_same_file(project):
+    """--overwrite を指定しても、著者識別子一覧は上書きしない"""
+    write_authors(project)
+    before = (project / "authors.xlsx").read_bytes()
+    result = create_by_author_id("authors.xlsx", "./authors.xlsx", "--overwrite")
+    assert result.exit_code == 1
+    assert "同じファイルが指定されています" in result.output
+    assert (project / "authors.xlsx").read_bytes() == before
+
+
+def test_create_by_author_id_not_excel(project):
+    (project / "authors.xlsx").write_text("url\n", encoding="utf-8")
+    result = create_by_author_id("authors.xlsx", "works.xlsx")
+    assert result.exit_code == 1
+    assert "エラー: authors.xlsx を読み込めませんでした。" in result.output
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (requests.ConnectionError("down"), "OpenAlexに接続できませんでした"),
+        (QueryError("Invalid API key"), "APIキーが正しくありません"),
+        (http_error(429), "アクセスが多すぎる"),
+        (http_error(500), "取得できませんでした（HTTP 500）"),
+    ],
+)
+def test_create_by_author_id_openalex_error(project, monkeypatch, error, message):
+    """著者の論文の一覧を取得できなければ、ファイルを作成せずに終了する"""
+
+    class BrokenWorks:
+        def filter(self, **kwargs):
+            return self
+
+        def paginate(self, **kwargs):
+            raise error
+
+    monkeypatch.setattr(importer, "Works", BrokenWorks)
+    write_authors(project)
+    result = create_by_author_id("authors.xlsx", "works.xlsx")
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert message in result.output
+    assert not (project / "works.xlsx").exists()
+
+
+@pytest.mark.parametrize(
+    "error", [requests.ReadTimeout(), requests.ConnectionError(), http_error(429)]
+)
+def test_fetch_openalex_work_error(fake_works, caplog, error):
+    """一部の論文の書誌情報を取得できない場合は、URLのみを記入する"""
+    url = "https://doi.org/10.5555/a"
+    fake_works.works[url] = error
+    assert importer.fetch_work(url) == importer.work_row(url)
+    assert "見つかりませんでした" not in caplog.text
+    assert "URLのみを記入しました" in caplog.text
+
+
+def test_fetch_openalex_work_api_key_error(fake_works):
+    url = "https://doi.org/10.5555/a"
+    fake_works.works[url] = QueryError("Invalid API key")
+    with pytest.raises(importer.OpenAlexApiKeyError):
+        importer.fetch_work(url)
 
 
 def test_fetch_cinii_work_api_key(tmp_path, monkeypatch):
