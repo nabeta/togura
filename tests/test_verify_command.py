@@ -142,6 +142,17 @@ def test_verify_entry_without_record(project, caplog):
     assert "資料 work/3_new のチェックサムが記録されていません" in caplog.text
 
 
+def test_verify_entry_without_files(project, caplog):
+    """メタデータのみの資料は、チェックサムを記録するファイルがないため警告しない"""
+    add_work(project, "3_metadata_only", {})
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    caplog.clear()
+    result = verify()
+    assert result.exit_code == 0, result.output
+    assert "エラー: 0件、警告: 0件" in result.output
+    assert "チェックサムが記録されていません" not in caplog.text
+
+
 def test_verify_archived_entry(project):
     """取り下げて archive フォルダに移動した資料も確認する"""
     shutil.move(project / "work" / "2_bulletin", project / "archive" / "2_bulletin")
