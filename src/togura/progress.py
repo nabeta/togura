@@ -2,7 +2,7 @@
 
 import logging
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Self, TypeVar
 
@@ -130,7 +130,7 @@ class ProgressDisplay:
         self._progress.update(task_id, current="")
 
     @contextmanager
-    def step(self, description: str) -> Iterator[None]:
+    def step(self, description: str) -> Generator[None, None, None]:
         """件数のない処理を表示する"""
         if not self.active:
             yield

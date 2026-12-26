@@ -49,12 +49,12 @@ def entry_pages(data_dir: Path, output_dir: Path) -> list[tuple[str, Path]]:
 
 def index_pages(output_dir: Path) -> list[str]:
     """一覧ページ（index1.html など）のファイル名の一覧（ページ番号順）"""
-    names = [
-        path.name
+    pages = [
+        (int(match[1]), path.name)
         for path in output_dir.iterdir()
-        if path.is_file() and INDEX_PAGE_PATTERN.match(path.name)
+        if path.is_file() and (match := INDEX_PAGE_PATTERN.match(path.name))
     ]
-    return sorted(names, key=lambda name: int(INDEX_PAGE_PATTERN.match(name)[1]))
+    return [name for _, name in sorted(pages)]
 
 
 def build_sitemap(data_dir, output_dir, base_url) -> ET.ElementTree:
