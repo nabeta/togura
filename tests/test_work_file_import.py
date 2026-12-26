@@ -2,6 +2,8 @@
 
 import json
 import math
+import subprocess
+import sys
 from pathlib import Path
 from typing import ClassVar
 
@@ -118,6 +120,12 @@ def write_works_xlsx(project, rows):
     path = project / "works.xlsx"
     pd.DataFrame(rows, columns=importer.WORK_ID_COLUMNS).to_excel(path, index=False)
     return path
+
+
+def test_cli_does_not_import_pandas():
+    """pandasは多くのメモリを使用するため、Excelファイルを扱わないコマンドでは読み込まない"""
+    code = "import sys, togura.cli; sys.exit('pandas' in sys.modules)"
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def load_yaml(path):

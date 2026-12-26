@@ -6,7 +6,6 @@ from typing import Any
 from urllib.parse import urlparse
 
 import iso639
-import pandas as pd
 import pyalex
 import requests
 from pyalex import Works
@@ -33,6 +32,9 @@ def import_from_work_id(file):
 
     作成したメタデータファイルのパスの一覧を返す
     """
+    # pandasは多くのメモリを使用するため、Excelファイルを読み書きするときのみ読み込む
+    import pandas as pd
+
     # 登録番号は数値ではなくそのままの値で読み込む（空欄があると 1001.0 のようになるため）
     df = pd.read_excel(file, dtype={"id": object})
     missing_columns = {"id", "url"} - set(df.columns)
@@ -163,6 +165,9 @@ class AuthorIdFileError(ValueError):
 
 def generate_work_id_from_author_id(author_id_file, work_id_file):
     """著者識別子一覧のExcelファイルから、資料識別子一覧のExcelファイルを作成する"""
+    # pandasは多くのメモリを使用するため、Excelファイルを読み書きするときのみ読み込む
+    import pandas as pd
+
     configure_openalex()
 
     # Excelファイルを読み込み
