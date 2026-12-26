@@ -2,24 +2,31 @@ import os
 import re
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import dataclass
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 from urllib.parse import urlparse
 
-import requests
+import httpx2
 from oaipmh_scythe import Scythe
+from oaipmh_scythe.config import HTTPConfig, RetryConfig
 from ruamel.yaml import YAML
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
+# OAI-PMHのリクエストのタイムアウト（秒）の初期値。接続まで、およびデータの受信の間隔の上限
+OAI_TIMEOUT = 120
+# OAI-PMHのリクエストを再試行するまでの待ち時間（秒）。サーバのエラーで Retry-After ヘッダがない場合の
+# 待ち時間で、タイムアウトなど通信の失敗の場合の待ち時間の上限にもなる
+OAI_RETRY_WAIT = 10
 # ファイルのダウンロードのタイムアウト（秒）。接続まで、およびデータの受信の間隔の上限
-DOWNLOAD_TIMEOUT = (10, 60)
+DOWNLOAD_TIMEOUT = httpx2.Timeout(60, connect=10)
 # ファイルをダウンロードする際に、一度に読み込む大きさ（バイト）
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 # 資料のフォルダに保存しないファイル名（メタデータのファイルを上書きしないため）
 RESERVED_FILENAMES = {"jpcoar20.yaml"}
-# ダウンロードに失敗した場合に再試行する回数の初期値
+# OAI-PMHのリクエストやファイルのダウンロードに失敗した場合に再試行する回数の初期値
 DOWNLOAD_RETRIES = 3
 # 再試行までの待ち時間（秒）。1回目は2秒、2回目は4秒、3回目は8秒と倍にする
 DOWNLOAD_RETRY_BACKOFF = 2
@@ -40,7 +47,8 @@ class DownloadProblem:
 
     error が True の場合は、再試行しても通信の失敗やファイルの大きさの不一致、
     サーバのエラー（HTTPのステータスコード 429・5xx）が続き、ファイルが正しく保存できなかったもの。
-    False の場合は、それ以外の200以外のステータスコードでスキップしたもの（アクセスが制限されたファイルなど）
+    False の場合は、それ以外の200以外のステータスコードや、ログイン画面などへの転送でスキップしたもの
+    （アクセスが制限されたファイルなど）
     """
 
     url: str
@@ -64,8 +72,19 @@ class DownloadError(Exception):
         self.retry_after = retry_after
 
 
+class HarvestError(Exception):
+    """OAI-PMHで資料の一覧を取得できなかった
+
+    timed_out: タイムアウトによる失敗か
+    """
+
+    def __init__(self, message: str, timed_out: bool = False):
+        super().__init__(message)
+        self.timed_out = timed_out
+
+
 class DownloadSkipped(Exception):
-    """HTTPのステータスコードが200以外のため、ファイルをダウンロードしなかった"""
+    """HTTPのステータスコードが200以外、またはログイン画面などに転送されたため、ファイルをダウンロードしなかった"""
 
 
 def download_filename(url: str) -> str:
@@ -81,39 +100,73 @@ def download_filename(url: str) -> str:
     return filename
 
 
-def download_file(url: str, dir_name: str) -> str:
+def is_redirected_to_page(response, filename: str) -> bool:
+    """リダイレクト先が、ファイルではなくログイン画面などのHTMLのページか
+
+    アクセスが制限されたファイルの場合、ログイン画面に転送してステータスコード 200 を返すサーバがあるため、
+    HTMLではないファイルがHTMLのページに転送された場合は、ファイルとして扱わない
+    """
+    if not response.history or filename.lower().endswith((".html", ".htm", ".xhtml")):
+        return False
+    content_type = response.headers.get("Content-Type", "").split(";")[0]
+    return content_type.strip().lower() in {"text/html", "application/xhtml+xml"}
+
+
+def download_client() -> httpx2.Client:
+    """ファイルのダウンロードに使用するHTTPクライアント"""
+    return httpx2.Client(follow_redirects=True, timeout=DOWNLOAD_TIMEOUT)
+
+
+def download_file(client: httpx2.Client, url: str, dir_name: str) -> str:
     """ファイルをダウンロードし、資料のフォルダに保存したファイルのパスを返す
 
     途中で失敗したファイルが残らないよう、同じフォルダの隠しファイル（.<ファイル名>.<ランダムな文字列>.part）に
     保存し、受信したデータの大きさが Content-Length と一致した場合のみ、本来のファイル名に変更する。
-    失敗した場合、同じ名前の保存済みのファイルは変更しない
+    失敗した場合、同じ名前の保存済みのファイルは変更しない。
+    リダイレクトされた場合は転送先からダウンロードし、ファイル名には転送元のURL（url）のものを使用する。
+    接続を再利用する（keep-alive）ため、複数のファイルで同じ client を使用する
     """
-    path = os.path.join(dir_name, download_filename(url))
+    # ほかのファイルのダウンロードで受け取ったCookieを送信しない。
+    # リダイレクトの途中で受け取ったCookieは、同じファイルのダウンロードの中では使用される
+    client.cookies.clear()
+    filename = download_filename(url)
+    path = os.path.join(dir_name, filename)
     try:
-        response = requests.get(
-            url, allow_redirects=False, stream=True, timeout=DOWNLOAD_TIMEOUT
-        )
-    except requests.RequestException as e:
-        raise DownloadError(f"接続に失敗しました（{e}）") from e
+        response = client.send(client.build_request("GET", url), stream=True)
+    except httpx2.InvalidURL as e:
+        raise DownloadError(f"URLが正しくありません（{e}）", retryable=False) from e
+    except httpx2.TooManyRedirects as e:
+        raise DownloadError(
+            f"リダイレクトの回数が多すぎます（{e}）", retryable=False
+        ) from e
+    except httpx2.HTTPError as e:
+        # タイムアウトなど、メッセージが空の例外がある
+        raise DownloadError(
+            f"接続に失敗しました（{str(e) or type(e).__name__}）"
+        ) from e
 
-    with response:
+    with closing(response):
         if response.status_code in RETRY_STATUS_CODES:
             raise DownloadError(
                 f"HTTPのステータスコードが {response.status_code} です",
                 retry_after=retry_after_seconds(response),
             )
-        if response.status_code != requests.codes.ok:
+        if response.status_code != httpx2.codes.OK:
             raise DownloadSkipped(
                 f"HTTPのステータスコードが {response.status_code} です"
             )
+        if is_redirected_to_page(response, filename):
+            raise DownloadSkipped(
+                "ファイルではなく、ログイン画面などのHTMLのページに転送されました"
+            )
 
         fd, part_path = tempfile.mkstemp(
-            dir=dir_name, prefix=f".{os.path.basename(path)}.", suffix=".part"
+            dir=dir_name, prefix=f".{filename}.", suffix=".part"
         )
         try:
             with open(fd, "wb") as file:
                 received = 0
-                for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
+                for chunk in response.iter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
                     file.write(chunk)
                     received += len(chunk)
                 file.flush()
@@ -123,9 +176,11 @@ def download_file(url: str, dir_name: str) -> str:
             # 通常の open() で作成した場合と同じアクセス権に戻す
             os.chmod(part_path, 0o666 & ~current_umask())
             os.replace(part_path, path)
-        except requests.RequestException as e:
+        except httpx2.HTTPError as e:
             os.remove(part_path)
-            raise DownloadError(f"受信中に失敗しました（{e}）") from e
+            raise DownloadError(
+                f"受信中に失敗しました（{str(e) or type(e).__name__}）"
+            ) from e
         except BaseException:
             os.remove(part_path)
             raise
@@ -144,7 +199,11 @@ def retry_after_seconds(response) -> float | None:
 
 
 def download_file_with_retry(
-    url: str, dir_name: str, retries: int = DOWNLOAD_RETRIES, sleep=None
+    client: httpx2.Client,
+    url: str,
+    dir_name: str,
+    retries: int = DOWNLOAD_RETRIES,
+    sleep=None,
 ) -> str:
     """ファイルをダウンロードし、一時的な問題で失敗した場合は retries 回まで再試行する
 
@@ -157,7 +216,7 @@ def download_file_with_retry(
     attempts = retries + 1
     for attempt in range(1, attempts + 1):
         try:
-            return download_file(url, dir_name)
+            return download_file(client, url, dir_name)
         except DownloadError as e:
             if not e.retryable or attempt == attempts:
                 if attempt > 1:
@@ -215,6 +274,35 @@ def is_cc_licensed(rights: list[dict] | None) -> bool:
     )
 
 
+def harvest_records(base_url: str, timeout: float, retries: int, **query):
+    """OAI-PMHの ListRecords で取得した資料を順に返す
+
+    タイムアウトなどの通信の失敗と、HTTPのステータスコード 429・5xx の場合は、リクエストごとに
+    retries 回まで再試行する。それでも取得できなければ HarvestError を発生させる
+    """
+    scythe = Scythe(
+        base_url,
+        http_config=HTTPConfig(timeout=timeout),
+        retry_config=RetryConfig(
+            max_retries=retries,
+            retry_status_codes=RETRY_STATUS_CODES,
+            default_retry_after=OAI_RETRY_WAIT,
+            retry_on_transport_error=True,
+            initial_backoff=DOWNLOAD_RETRY_BACKOFF,
+        ),
+    )
+    try:
+        yield from scythe.list_records(**query)
+    except httpx2.TimeoutException as e:
+        raise HarvestError(
+            f"移行元のサーバから{timeout:g}秒以内に応答がありませんでした",
+            timed_out=True,
+        ) from e
+    # Retry-After ヘッダが秒数でない場合（日時など）、Scythe は ValueError を発生させる
+    except (httpx2.HTTPError, ValueError) as e:
+        raise HarvestError(str(e) or type(e).__name__) from e
+
+
 def migrate(
     base_url,
     metadata_prefix,
@@ -224,17 +312,22 @@ def migrate(
     metadata_only,
     retries: int = DOWNLOAD_RETRIES,
     cc_only: bool = False,
+    timeout: float = OAI_TIMEOUT,
 ) -> list[DownloadProblem]:
     """移行元のOAI-PMHから資料のメタデータとファイルを取得し、export_dir に保存する
 
-    ファイルのダウンロードに一時的な問題で失敗した場合は、retries 回まで再試行する。
+    OAI-PMHのリクエストやファイルのダウンロードに一時的な問題で失敗した場合は、retries 回まで再試行する。
+    timeout はOAI-PMHのリクエストのタイムアウト（秒）。資料の一覧を取得できなければ HarvestError を発生させる。
     cc_only が True の場合、クリエイティブ・コモンズ・ライセンスまたは
     パブリックドメインの資料のみを移行し、それ以外の資料はメタデータも保存しない。
     ダウンロードできなかったファイルの一覧を返す
     """
     problems: list[DownloadProblem] = []
-    scythe = Scythe(base_url)
-    records = scythe.list_records(
+    client = download_client()
+    records = harvest_records(
+        base_url,
+        timeout,
+        retries,
         metadata_prefix=metadata_prefix,
         from_=date_from,
         until=date_until,
@@ -1417,7 +1510,8 @@ def migrate(
                 r'[<>:"/\\|?*]', "_", " ".join(titles[0]["title"].splitlines())[:50]
             ).strip()
 
-        dir_name = f"./{export_dir}/{identifier}_{title}"
+        # export_dir が絶対パスの場合、os.path.join は "." を無視する
+        dir_name = f"{os.path.join('.', export_dir)}/{identifier}_{title}"
         os.makedirs(dir_name, exist_ok=True)
 
         # ファイルのダウンロード
@@ -1430,10 +1524,10 @@ def migrate(
                     and urlparse(file_uri).scheme == urlparse(base_url).scheme
                 ):
                     try:
-                        download_file_with_retry(file_uri, dir_name, retries)
-                        logger.debug(f"downloaded {file_uri}")
+                        download_file_with_retry(client, file_uri, dir_name, retries)
+                        logger.info(f"downloaded {file_uri}")
                     except DownloadSkipped as e:
-                        logger.debug(f"skipped {file_uri}: {e}")
+                        logger.info(f"skipped {file_uri}: {e}")
                         problems.append(
                             DownloadProblem(file_uri, dir_name, str(e), error=False)
                         )
@@ -1453,8 +1547,9 @@ def migrate(
             file.write(
                 "# yaml-language-server: $schema=../../schema/jpcoar.json\n\n" + content
             )
-        logger.debug(f"created {dir_name}/jpcoar20.yaml")
+        logger.info(f"created {dir_name}/jpcoar20.yaml")
 
+    client.close()
     return problems
 
 

@@ -1,12 +1,12 @@
-import calendar
 import re
 import shutil
+import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import date, datetime, timedelta
 from enum import Enum
 from importlib import metadata
-from logging import DEBUG, getLogger
+from logging import INFO, basicConfig, getLogger
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -18,6 +18,7 @@ from ruamel.yaml import YAML, YAMLError
 import togura.migrate as migrate_repository
 from togura import (
     collection,
+    embargo,
     fixity,
     html,
     iiif,
@@ -31,11 +32,13 @@ from togura import (
 )
 from togura.collection import entry_id_of
 from togura.config import Config, write_config
+from togura.progress import ProgressDisplay
 
 __version__ = metadata.version("togura")
 app = typer.Typer()
+basicConfig()
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 work_file_app = typer.Typer(help="資料の情報のファイルを作成します")
 app.add_typer(work_file_app, name="work-file")
@@ -331,9 +334,8 @@ def warn_leading_zero_dirs(paths: list[Path]) -> None:
     """
     for path in paths:
         if path.is_dir() and path.name.startswith("0"):
-            typer.echo(
-                f"警告: フォルダ {path.name} の名前が0で始まっています。登録番号は0で始めないでください。",
-                err=True,
+            logger.warning(
+                f"フォルダ {path.name} の名前が0で始まっています。登録番号は0で始めないでください。"
             )
 
 
@@ -345,34 +347,105 @@ def exit_with_error(message: str, path: Path | None = None) -> NoReturn:
     raise typer.Exit(code=1)
 
 
-def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
+def to_plain(value):
+    """YAMLから読み込んだ値を、通常の辞書・リスト・文字列に変換する
+
+    ruamel.yaml の値は、書式やコメントなど、YAMLに書き戻すための情報も保持しており、
+    メモリを多く使用する。日付や数値などは変換しない。
+    title や lang などのキーは多くの資料で繰り返し使用するため、同じ文字列を共有する
+    """
+    if isinstance(value, dict):
+        return {
+            sys.intern(str(key)) if isinstance(key, str) else key: to_plain(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [to_plain(item) for item in value]
+    if isinstance(value, str):
+        return str(value)
+    return value
+
+
+def load_entry(yaml: YAML, yaml_path: Path) -> dict:
+    """jpcoar20.yaml を読み込む
+
+    文字コードがUTF-8でない、YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する
+    """
+    try:
+        with open(yaml_path, encoding="utf-8") as file:
+            entry = yaml.load(file)
+    except UnicodeDecodeError:
+        exit_with_error(
+            "メタデータの文字コードがUTF-8ではありません。"
+            "テキストエディタで、文字コードをUTF-8にして保存し直してください。",
+            yaml_path,
+        )
+    except YAMLError as e:
+        typer.echo(e, err=True)
+        exit_with_error("メタデータのYAMLの書式が正しくありません。", yaml_path)
+    if not isinstance(entry, dict):
+        exit_with_error("メタデータが空、または正しくありません。", yaml_path)
+    return entry
+
+
+def load_entries(
+    paths: list[Path], progress: ProgressDisplay
+) -> list[tuple[Path, dict]]:
     """資料のフォルダの jpcoar20.yaml をすべて読み込む
 
-    ファイルがない、YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する
+    ファイルがない、YAMLの書式が正しくない、内容が空、タイトルがない場合は、エラーを表示して終了する
     """
     yaml = YAML()
     entries = []
-    for path in paths:
+    for path in progress.track(paths, "メタデータの読み込み", lambda path: path.name):
         yaml_path = path / "jpcoar20.yaml"
         if not yaml_path.is_file():
             exit_with_error(
                 f"資料のフォルダ {path.name} に jpcoar20.yaml がありません。", path
             )
-        try:
-            with open(yaml_path, encoding="utf-8") as file:
-                entry = yaml.load(file)
-        except YAMLError as e:
-            typer.echo(e, err=True)
-            exit_with_error("メタデータのYAMLの書式が正しくありません。", yaml_path)
-        if not isinstance(entry, dict):
-            exit_with_error("メタデータが空、または正しくありません。", yaml_path)
+        entry = load_entry(yaml, yaml_path)
         entry["id"] = entry_id_of(path)
-        entries.append((path, entry))
+        # 資料が多い場合にメモリを使いすぎないよう、変換した値のみを保持する
+        entries.append((path, to_plain(entry)))
+    check_titles(entries)
     return entries
 
 
+def has_valid_title(entry: dict) -> bool:
+    """タイトル（title）が1件以上あり、すべてに空ではない文字列が入力されているか"""
+    titles = entry.get("title")
+    return (
+        isinstance(titles, list)
+        and len(titles) > 0
+        and all(
+            isinstance(title, dict)
+            and isinstance(title.get("title"), str)
+            and title["title"].strip() != ""
+            for title in titles
+        )
+    )
+
+
+def check_titles(entries: list[tuple[Path, dict]]) -> None:
+    """タイトルのない資料があれば、すべての資料のメタデータのファイルを表示して終了する"""
+    yaml_paths = [
+        str(path / "jpcoar20.yaml")
+        for path, entry in entries
+        if not has_valid_title(entry)
+    ]
+    if yaml_paths:
+        exit_with_error(
+            "以下のメタデータにタイトル（title）がないか、書式が正しくありません。"
+            "タイトルを入力して、再度 generate コマンドを実行してください。\n"
+            + "\n".join(yaml_paths)
+        )
+
+
 def check_checksums(
-    entries: list[tuple[Path, dict]], checksums_dir: Path, accepted_ids: list[str]
+    entries: list[tuple[Path, dict]],
+    checksums_dir: Path,
+    accepted_ids: list[str],
+    progress: ProgressDisplay,
 ) -> dict[str, dict[str, fixity.FileRecord]]:
     """資料のファイルを記録したチェックサムと比べ、問題がなければ記録を更新する
 
@@ -393,7 +466,10 @@ def check_checksums(
             )
 
     checks = [
-        fixity.check_entry(path, entry["id"], checksums_dir) for path, entry in entries
+        fixity.check_entry(path, entry["id"], checksums_dir)
+        for path, entry in progress.track(
+            entries, "チェックサムの確認", lambda item: item[0].name
+        )
     ]
     problems = [
         check
@@ -487,23 +563,20 @@ def warn_leftover_output(
     entry_ids = {entry["id"] for _, entry in entries}
     for entry_id in sorted(entry_ids):
         for name in verify.leftover_data_files(output_dir, entry_id):
-            typer.echo(
-                f"警告: 公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
-                "公開を取りやめる場合は、このファイルを削除し、Webサーバからも削除してください。",
-                err=True,
+            logger.warning(
+                f"公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
+                "公開を取りやめる場合は、このファイルを削除し、Webサーバからも削除してください。"
             )
     for entry_id in verify.leftover_entry_dirs(output_dir, entry_ids):
-        typer.echo(
-            f"警告: 公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
+        logger.warning(
+            f"公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
             "資料を取り下げた場合は、このフォルダを削除し、Webサーバからも削除してください。"
-            "削除するまで、ResourceSyncのリソースリストにも含まれます。",
-            err=True,
+            "削除するまで、ResourceSyncのリソースリストにも含まれます。"
         )
     for path in verify.leftover_collection_dirs(output_dir, collection_paths):
-        typer.echo(
-            f"警告: 公開用のフォルダに、work フォルダにないコレクションのフォルダ public/{path} があります。"
-            "コレクションを削除した場合は、このフォルダを削除し、Webサーバからも削除してください。",
-            err=True,
+        logger.warning(
+            f"公開用のフォルダに、work フォルダにないコレクションのフォルダ public/{path} があります。"
+            "コレクションを削除した場合は、このフォルダを削除し、Webサーバからも削除してください。"
         )
 
 
@@ -553,39 +626,55 @@ def generate(
     check_entry_ids(paths)
     check_collections(collections)
     warn_leading_zero_dirs(paths)
-    entries = load_entries(paths)
-    # 資料のファイルが破損・変更・削除されていないか確認する
-    try:
-        file_records = check_checksums(entries, checksums_dir, accept_changes or [])
-    except ValueError as e:
-        exit_with_error(str(e))
+    with ProgressDisplay() as progress:
+        entries = load_entries(paths, progress)
+        # 資料のファイルが破損・変更・削除されていないか確認する
+        try:
+            file_records = check_checksums(
+                entries, checksums_dir, accept_changes or [], progress
+            )
+        except ValueError as e:
+            exit_with_error(str(e))
 
-    copy_errors = []
-    for path, entry in entries:
-        generate_entry_files(path, entry, output_dir, config, file_records[entry["id"]])
-        # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
-        copy_errors += verify.check_entry_output(output_dir, entry["id"])
-    if copy_errors:
-        for message in copy_errors:
-            typer.echo(f"エラー: {message}", err=True)
-        exit_with_error(
-            "公開用のフォルダへのファイルのコピーに失敗しました。"
-            "ディスクの空き容量などを確認して、再度 generate コマンドを実行してください。"
-            "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
+        copy_errors = []
+        for path, entry in progress.track(
+            entries, "メタデータとファイルの出力", lambda item: item[0].name
+        ):
+            generate_entry_files(
+                path, entry, output_dir, config, file_records[entry["id"]]
+            )
+            # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
+            copy_errors += verify.check_entry_output(output_dir, entry["id"])
+        if copy_errors:
+            for message in copy_errors:
+                typer.echo(f"エラー: {message}", err=True)
+            exit_with_error(
+                "公開用のフォルダへのファイルのコピーに失敗しました。"
+                "ディスクの空き容量などを確認して、再度 generate コマンドを実行してください。"
+                "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
+            )
+        warn_leftover_output(output_dir, entries, collection.public_paths(data_dir))
+
+        html.generate(
+            data_dir,
+            output_dir,
+            base_url,
+            loaded_entries=dict(entries),
+            track=lambda paths: progress.track(
+                paths, "HTMLの出力", lambda path: path.name
+            ),
         )
-    warn_leftover_output(output_dir, entries, collection.public_paths(data_dir))
-
-    html.generate(data_dir, output_dir, base_url, loaded_entries=dict(entries))
-    # 開始日は実行しているパソコンのタイムゾーンの0時とする
-    resourcesync.generate(
-        output_dir,
-        trash_dir,
-        base_url,
-        data_dir=data_dir,
-        date_from=date_from.astimezone() if date_from else None,
-    )
-    for message in sitemap.generate(data_dir, output_dir, base_url):
-        typer.echo(f"警告: {message}", err=True)
+        with progress.step("ResourceSync・サイトマップの出力"):
+            # 開始日は実行しているパソコンのタイムゾーンの0時とする
+            resourcesync.generate(
+                output_dir,
+                trash_dir,
+                base_url,
+                data_dir=data_dir,
+                date_from=date_from.astimezone() if date_from else None,
+            )
+            for message in sitemap.generate(data_dir, output_dir, base_url):
+                logger.warning(message)
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
 
@@ -607,7 +696,9 @@ def migrate(
         help="移行対象の終了日",
     ),
     metadata_prefix: str = typer.Option(
-        "jpcoar_1.0", "--metadata-prefix", help="移行元のmetadataPrefix"
+        "jpcoar_2.0",
+        "--metadata-prefix",
+        help="移行元のmetadataPrefix。移行元が jpcoar_2.0 に対応していない場合は jpcoar_1.0 を指定する",
     ),
     metadata_only: bool = typer.Option(
         False, "--metadata-only", is_flag=True, help="メタデータのみをダウンロードする"
@@ -622,33 +713,51 @@ def migrate(
         migrate_repository.DOWNLOAD_RETRIES,
         "--retries",
         min=0,
-        help="ファイルのダウンロードに失敗した場合に再試行する回数。0を指定すると再試行しない",
+        help="資料の一覧の取得やファイルのダウンロードに失敗した場合に再試行する回数。0を指定すると再試行しない",
+    ),
+    timeout: int = typer.Option(
+        migrate_repository.OAI_TIMEOUT,
+        "--timeout",
+        min=1,
+        help="資料の一覧を取得する際に、移行元のサーバの応答を待つ時間（秒）",
     ),
 ):
     """
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
     """
 
-    problems = migrate_repository.migrate(
-        base_url,
-        metadata_prefix,
-        date_from,
-        date_until,
-        export_dir,
-        metadata_only,
-        retries=retries,
-        cc_only=cc_only,
-    )
+    try:
+        problems = migrate_repository.migrate(
+            base_url,
+            metadata_prefix,
+            date_from,
+            date_until,
+            export_dir,
+            metadata_only,
+            retries=retries,
+            cc_only=cc_only,
+            timeout=timeout,
+        )
+    except migrate_repository.HarvestError as e:
+        if e.timed_out:
+            advice = (
+                "--timeout の値を大きくするか、--date-from と --date-until で"
+                "対象の期間を短くして、再度 migrate コマンドを実行してください。"
+            )
+        else:
+            advice = "--base-url の値を確認するか、時間をおいて、再度 migrate コマンドを実行してください。"
+        exit_with_error(
+            f"移行元のリポジトリから資料の一覧を取得できませんでした（{e}）。"
+            f"移行は途中で終了しています。{advice}"
+        )
 
     skipped = [problem for problem in problems if not problem.error]
     errors = [problem for problem in problems if problem.error]
     if skipped:
-        typer.echo(
-            f"警告: {len(skipped)}件のファイルは、アクセスが制限されているなどの理由でダウンロードしませんでした。",
-            err=True,
+        files = "".join(f"\n  {problem.url}（{problem.reason}）" for problem in skipped)
+        logger.warning(
+            f"{len(skipped)}件のファイルは、アクセスが制限されているなどの理由でダウンロードしませんでした。{files}"
         )
-        for problem in skipped:
-            typer.echo(f"  {problem.url}（{problem.reason}）", err=True)
     if errors:
         typer.echo(
             f"エラー: {len(errors)}件のファイルを正しくダウンロードできませんでした。"
@@ -664,49 +773,58 @@ def migrate(
     typer.echo("Toguraによるリポジトリの移行処理が完了しました。")
 
 
-def parse_w3cdtf(value) -> date | None:
-    """W3CDTF形式の日付を date に変換する。変換できなければ None を返す
+def find_expired_embargo(work_path: Path) -> list[tuple[Path, object]]:
+    """エンバーゴ期間が終了している資料の (メタデータのファイル, 利用可能日) の一覧を返す。コレクションの中の資料も含む
 
-    年のみ（YYYY）、年月のみ（YYYY-MM）の場合は、その期間の最終日とする
+    日付として読み込めない利用可能日は、警告を表示して無視する
     """
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    text = str(value).strip()
-    try:
-        if re.fullmatch(r"[0-9]{4}", text):
-            return date(int(text), 12, 31)
-        if match := re.fullmatch(r"([0-9]{4})-([0-9]{2})", text):
-            year, month = int(match[1]), int(match[2])
-            return date(year, month, calendar.monthrange(year, month)[1])
-        # 時刻があれば日付の部分のみを使用する
-        return date.fromisoformat(text[:10])
-    except ValueError:
-        return None
-
-
-def embargo_end_date(entry, file: Path):
-    """利用可能日（date_type が Available の日付）のうち、最も遅いものを返す
-
-    (変換した日付, YAMLに記述された値) の組を返し、利用可能日がなければ None を返す。
-    変換できない日付は警告を表示して無視する
-    """
-    available_dates = []
-    for d in entry.get("date") or []:
-        if d.get("date_type") != "Available":
+    yaml = YAML()
+    today = date.today()
+    expired = []
+    for path in collection.entry_dirs(work_path):
+        file = path / "jpcoar20.yaml"
+        if not file.is_file():
             continue
-        parsed = parse_w3cdtf(d.get("date"))
-        if parsed is None:
-            typer.echo(
-                f"警告: 利用可能日 {d.get('date')} を日付として読み込めませんでした。{file}",
-                err=True,
+        entry = load_entry(yaml, file)
+        if entry.get("access_rights") != embargo.EMBARGOED_ACCESS:
+            continue
+        try:
+            values = embargo.available_dates(entry)
+        except embargo.DateFormatError as e:
+            exit_with_error(f"メタデータの {e}。", file)
+        for value in values:
+            if embargo.parse_w3cdtf(value) is None:
+                logger.warning(
+                    f"利用可能日 {value} を日付として読み込めませんでした。{file}"
+                )
+        expired_date = embargo.expired_date(values, today)
+        if expired_date is not None:
+            expired.append((file, expired_date))
+    return expired
+
+
+def update_to_open_access(files: list[Path]) -> None:
+    """メタデータのファイルの access_rights を open access に更新する
+
+    一部のファイルだけが更新されないよう、すべての更新内容を作成してから書き出す
+    """
+    updates = []
+    for file in files:
+        # 改行コードを変更しないよう、newline="" を指定する
+        with open(file, encoding="utf-8", newline="") as f:
+            text = f.read()
+        try:
+            updates.append((file, embargo.open_access_text(text)))
+        except embargo.AccessRightsUpdateError as e:
+            exit_with_error(
+                f"メタデータの {e}。ファイルは更新していません。"
+                "以下のファイルの access_rights を直接編集してください。",
+                file,
             )
-            continue
-        available_dates.append((parsed, d["date"]))
-    if not available_dates:
-        return None
-    return max(available_dates, key=lambda item: item[0])
+    for file, text in updates:
+        with open(file, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        logger.info(f"{file}のdcterms:accessRightsをopen accessに変更しました")
 
 
 @app.command()
@@ -725,32 +843,13 @@ def check_expired_embargo(
     """
     work_path = Path(work_dir)
     if not work_path.is_dir():
-        typer.echo(f"エラー: フォルダ {work_dir} がありません。", err=True)
-        raise typer.Exit(code=1)
+        exit_with_error(f"フォルダ {work_dir} がありません。")
 
-    yaml = YAML()
-    yaml.preserve_quotes = True
-    today = date.today()
-    for path in collection.entry_dirs(work_path):
-        file = path / "jpcoar20.yaml"
-        if not file.is_file():
-            continue
-        with open(file, encoding="utf-8") as f:
-            entry = yaml.load(f)
-        if entry.get("access_rights") != "embargoed access":
-            continue
-
-        # 利用可能日が複数ある場合は、最も遅い日を過ぎていればエンバーゴ期間の終了とする
-        end_date = embargo_end_date(entry, file)
-        if end_date is None or end_date[0] > today:
-            continue
-
-        typer.echo(f"{end_date[1]}\t{file}")
-        if update:
-            entry["access_rights"] = "open access"
-            with open(file, "w", encoding="utf-8") as f:
-                yaml.dump(entry, f)
-            logger.debug(f"{file}のdcterms:accessRightsをopen accessに変更しました")
+    expired = find_expired_embargo(work_path)
+    for file, expired_date in expired:
+        typer.echo(f"{expired_date}\t{file}")
+    if update:
+        update_to_open_access([file for file, _ in expired])
 
 
 class ValidateFormat(str, Enum):
@@ -828,7 +927,7 @@ def verify_command(
         exit_with_error(str(e))
 
     for message in report.warnings:
-        typer.echo(f"警告: {message}", err=True)
+        logger.warning(message)
     for message in report.errors:
         typer.echo(f"エラー: {message}", err=True)
     typer.echo(

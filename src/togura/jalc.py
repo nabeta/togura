@@ -2,7 +2,7 @@ import datetime
 import os
 import re
 import xml.etree.ElementTree as ET
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 from urllib.parse import urljoin
 
 from ruamel.yaml import YAML
@@ -10,7 +10,7 @@ from ruamel.yaml import YAML
 from togura.config import Config
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 # JaLCのXSDスキーマでの文字数の上限
 ABSTRACT_MAX_LENGTH = 4000
@@ -326,9 +326,10 @@ def jalc_classification(entry):
 
 
 def add_creator(entry, root, content):
-    creator_list = ET.SubElement(content, "creator_list")
-    for i, creator in enumerate(entry["creator"]):
-        add_person(creator_list, "creator", i, creator, "creator_name")
+    if entry.get("creator"):
+        creator_list = ET.SubElement(content, "creator_list")
+        for i, creator in enumerate(entry["creator"]):
+            add_person(creator_list, "creator", i, creator, "creator_name")
 
     return root
 

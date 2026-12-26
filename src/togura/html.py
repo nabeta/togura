@@ -1,7 +1,7 @@
 import datetime
 import shutil
 from dataclasses import dataclass
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -14,7 +14,7 @@ from togura import collection, iiif, signposting
 from togura.config import Config
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 # Toguraに含まれるテンプレート
 PACKAGE_TEMPLATES = Path(__file__).parent / "templates"
@@ -207,7 +207,9 @@ def child_collections(collection_paths: list[str], parent: str) -> list[str]:
     ]
 
 
-def generate(data_dir, output_dir, base_url, per_page=100, loaded_entries=None):
+def generate(
+    data_dir, output_dir, base_url, per_page=100, loaded_entries=None, track=None
+):
     """HTMLを作成する
 
     資料ごとの詳細画面（<登録番号>/ro-crate-preview.html）、一覧ページ
@@ -216,6 +218,8 @@ def generate(data_dir, output_dir, base_url, per_page=100, loaded_entries=None):
 
     loaded_entries は、資料のフォルダのパスと読み込み済みのメタデータの辞書。含まれていない
     資料は、jpcoar20.yaml を読み込む
+
+    track は、資料のフォルダのパスの一覧を受け取り、進捗状況を表示しながら順に返す関数
     """
     data_dir = Path(data_dir)
     output_dir = Path(output_dir)
@@ -234,7 +238,7 @@ def generate(data_dir, output_dir, base_url, per_page=100, loaded_entries=None):
         key=entry_sort_key,
         reverse=True,
     )
-    for path in paths:
+    for path in track(paths) if track else paths:
         entry = (loaded_entries or {}).get(path)
         if entry is None:
             with open(path / "jpcoar20.yaml", encoding="utf-8") as file:

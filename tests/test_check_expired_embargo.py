@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from togura.cli import app, parse_w3cdtf
+from togura.cli import app
+from togura.embargo import parse_w3cdtf
 
 runner = CliRunner()
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "src" / "togura" / "samples"
@@ -124,14 +125,14 @@ def test_check_expired_embargo_multiple_available_dates(work):
     assert result.output.splitlines() == ["2016-04-01\twork/1_expired/jpcoar20.yaml"]
 
 
-def test_check_expired_embargo_invalid_date(work):
+def test_check_expired_embargo_invalid_date(work, caplog):
     """日付として読み込めない利用可能日は、警告を表示して無視する"""
     path = write_entry(work, "1_invalid", available("2016年4月"))
     result = runner.invoke(app, ["check-expired-embargo"])
     assert result.exit_code == 0, result.output
     assert (
-        f"警告: 利用可能日 2016年4月 を日付として読み込めませんでした。{path.relative_to(work.parent)}"
-        in result.output
+        f"利用可能日 2016年4月 を日付として読み込めませんでした。{path.relative_to(work.parent)}"
+        in caplog.messages
     )
 
 
@@ -173,3 +174,106 @@ def test_check_expired_embargo_update(work):
     # 更新後は出力されない
     result = runner.invoke(app, ["check-expired-embargo"])
     assert result.output == ""
+
+
+@pytest.mark.parametrize("args", [[], ["--update"]])
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "メタデータが空、または正しくありません。"),
+        ("title: [\n", "メタデータのYAMLの書式が正しくありません。"),
+        (
+            "access_rights: embargoed access\ndate:\n- 2016-04-01\n",
+            "メタデータの date の書式が正しくありません。",
+        ),
+        (
+            "access_rights: embargoed access\ndate: 2016-04-01\n",
+            "メタデータの date の書式が正しくありません。",
+        ),
+    ],
+)
+def test_check_expired_embargo_invalid_file(work, text, message, args):
+    """正しくないファイルがあれば、ファイル名を表示して、どのファイルも更新せずに終了する"""
+    expired = write_entry(work, "1_expired", available("2016-04-01"))
+    before = expired.read_bytes()
+    invalid = work / "2_invalid" / "jpcoar20.yaml"
+    invalid.parent.mkdir()
+    invalid.write_text(text, encoding="utf-8")
+
+    result = runner.invoke(app, ["check-expired-embargo", *args])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert f"エラー: {message}\nwork/2_invalid/jpcoar20.yaml\n" in result.output
+    assert expired.read_bytes() == before
+
+
+@pytest.mark.parametrize("args", [[], ["--update"]])
+def test_check_expired_embargo_not_utf8(work, args):
+    """文字コードがUTF-8でないファイルがあれば、どのファイルも更新せずに終了する"""
+    expired = write_entry(work, "1_expired", available("2016-04-01"))
+    sjis = write_entry(work, "2_sjis", available("2016-04-01"))
+    sjis.write_text(sjis.read_text(encoding="utf-8"), encoding="cp932")
+    before = [expired.read_bytes(), sjis.read_bytes()]
+
+    result = runner.invoke(app, ["check-expired-embargo", *args])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "エラー: メタデータの文字コードがUTF-8ではありません。" in result.output
+    assert "work/2_sjis/jpcoar20.yaml" in result.output
+    assert [expired.read_bytes(), sjis.read_bytes()] == before
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "embargoed access",
+        "'embargoed access'",
+        '"embargoed access"  # コメント',
+        "&rights embargoed access",
+    ],
+)
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("bom", ["", "\ufeff"])
+def test_check_expired_embargo_update_keeps_format(work, value, newline, bom):
+    """access_rights の値以外は、長い行・字下げ・改行コードも含めて変更しない"""
+    text = (
+        f"{bom}# embargoed access の資料\n"
+        "title:\n"
+        f"    - title: {'embargoed access ' * 20}😀\n"
+        "      lang: en\n"
+        f"access_rights: {value}\n"
+        "date:\n"
+        "  - {date: 2016-04-01,   date_type: Available}\n"
+        "\n"
+        "language: [ jpn ]"
+    ).replace("\n", newline)
+    path = work / "1_expired" / "jpcoar20.yaml"
+    path.parent.mkdir()
+    path.write_bytes(text.encode())
+
+    result = runner.invoke(app, ["check-expired-embargo", "--update"])
+    assert result.exit_code == 0, result.output
+    expected = text.replace(
+        f"access_rights: {value}",
+        f"access_rights: {value.replace('embargoed', 'open')}",
+    )
+    assert path.read_bytes() == expected.encode()
+
+
+def test_check_expired_embargo_update_unsupported(work):
+    """access_rights だけを書き換えられないファイルがあれば、どのファイルも更新しない"""
+    expired = write_entry(work, "1_expired", available("2016-04-01"))
+    # access_rights の値を、ほかの項目から参照している
+    shared = write_entry(
+        work,
+        "2_shared",
+        available("2016-04-01") + "\nversion: *rights",
+        access_rights="&rights embargoed access",
+    )
+    before = [expired.read_bytes(), shared.read_bytes()]
+
+    result = runner.invoke(app, ["check-expired-embargo", "--update"])
+    assert result.exit_code == 1
+    assert "access_rights を書き換えられませんでした" in result.output
+    assert "work/2_shared/jpcoar20.yaml" in result.output
+    assert [expired.read_bytes(), shared.read_bytes()] == before

@@ -147,7 +147,7 @@
     {% call m.field("関連情報", 20) %}
       <dl class="row border rounded">
         {% for relation in entry.relation %}
-          {% call m.row(relation.relation_type) %}{{ m.link(relation.related_identifier.identifier) }}{% endcall %}
+          {% call m.row(relation.relation_type) %}{% if relation.related_identifier %}{{ m.link(relation.related_identifier.identifier) }}{% endif %}{% endcall %}
         {% endfor %}
       </dl>
     {% endcall %}
@@ -187,11 +187,13 @@
           {% set award_number = funding_reference.award_number %}
           {% set funder_identifier = funding_reference.funder_identifier %}
           <dt class="col-sm-2">
-            {{ award_number.award_number_type }}
-            {% if award_number.award_number_type == "JGN" %}
-              {{ m.link(award_number.award_uri, award_number.award_number) }}
-            {% else %}
-              {{ award_number.award_number }}
+            {% if award_number %}
+              {{ award_number.award_number_type }}
+              {% if award_number.award_number_type == "JGN" %}
+                {{ m.link(award_number.award_uri, award_number.award_number) }}
+              {% else %}
+                {{ award_number.award_number }}
+              {% endif %}
             {% endif %}
           </dt>
           <dd class="col-sm-10">

@@ -206,6 +206,8 @@ def test_index_escapes_metadata(env):
     doc = parse(source)
     assert not list(doc.iter("i"))
     assert "<i>斜体</i>" in doc.text()
+
+
 def highwire_tags(doc):
     """Google Scholar向けのHighwire Pressタグを、(name, content) の組の一覧で返す"""
     return [
@@ -558,6 +560,29 @@ def test_index(env, sample_entries):
         assert " ".join(entry["title"][0]["title"].split()) in item.text()
 
 
+def test_relation_without_identifier(env):
+    """関連識別子のない関連情報があっても、詳細画面を出力する"""
+    url = "https://doi.org/10.1234/example"
+    entry = minimal_entry(
+        relation=[
+            {"relation_type": "isPartOf", "related_title": [{"related_title": "x"}]},
+            {"relation_type": "isVersionOf", "related_identifier": {"identifier": url}},
+        ]
+    )
+    [relation] = field_values(render_show(env, entry), "関連情報")
+    assert [dt.text() for dt in relation.iter("dt")] == ["isPartOf", "isVersionOf"]
+    assert [a.attrs["href"] for a in relation.iter("a")] == [url]
+
+
+def test_funding_reference_without_award_number(env):
+    """研究課題番号のない助成情報があっても、詳細画面を出力する"""
+    entry = minimal_entry(
+        funding_reference=[{"funder_name": [{"lang": "ja", "funder_name": "助成機関"}]}]
+    )
+    [funding] = field_values(render_show(env, entry), "助成情報")
+    assert funding.text() == "ja 助成機関"
+
+
 def test_index_entry_dates(env):
     """資料の日付（datacite:date）を表示し、ファイルの日付は表示しない"""
     entry = minimal_entry(
@@ -576,7 +601,33 @@ def test_index_entry_dates(env):
     )
     [item] = parse(source).iter("li")
     assert item.text() == (
-        "99 [article] 著者 . 最小のタイトル Issued: 2015-10-01 Available: 2016-04-01"
+        "99 [article] 著者. 最小のタイトル Issued: 2015-10-01 Available: 2016-04-01"
+    )
+
+
+@pytest.mark.parametrize("template", ["index.j2", "index_page.j2"])
+def test_index_entry_separates_creators(env, template):
+    """作成者をセミコロンで区切り、それぞれの最初の名前のみを表示する"""
+    entry = minimal_entry(
+        creator=[
+            {
+                "creator_name": [
+                    {"lang": "ja", "name": "田辺, 浩介"},
+                    {"lang": "en", "name": "Tanabe, Kosuke"},
+                ]
+            },
+            {"creator_name": []},
+            {"name_identifier": []},
+            {"creator_name": [{"lang": "ja", "name": "武田, 英明"}]},
+            {"creator_name": [{"lang": "en", "name": "A & <b>B</b>"}]},
+        ]
+    )
+    source = env.get_template(template).render(
+        entries=[entry], total_pages=1, page=1, per_page=100, site_name=SITE_NAME
+    )
+    [item] = parse(source).iter("li")
+    assert item.text() == (
+        "99 [article] 田辺, 浩介; 武田, 英明; A & <b>B</b>. 最小のタイトル"
     )
 
 

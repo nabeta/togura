@@ -1,12 +1,11 @@
 import math
 import re
-from logging import DEBUG, getLogger
+from logging import INFO, getLogger
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import iso639
-import pandas as pd
 import pyalex
 import requests
 from pyalex import Works
@@ -17,7 +16,7 @@ from togura import cinii, collection
 from togura.config import Config
 
 logger = getLogger(__name__)
-logger.setLevel(DEBUG)
+logger.setLevel(INFO)
 
 
 # jpcoar20.yaml の先頭に記述する、VSCodeでのメタデータのチェックのための記述
@@ -33,6 +32,9 @@ def import_from_work_id(file):
 
     作成したメタデータファイルのパスの一覧を返す
     """
+    # pandasは多くのメモリを使用するため、Excelファイルを読み書きするときのみ読み込む
+    import pandas as pd
+
     # 登録番号は数値ではなくそのままの値で読み込む（空欄があると 1001.0 のようになるため）
     df = pd.read_excel(file, dtype={"id": object})
     missing_columns = {"id", "url"} - set(df.columns)
@@ -140,7 +142,7 @@ def write_entry(work_dir, entry_id, entry):
     with open(path, "w", encoding="utf-8") as f:
         f.write(YAML_SCHEMA_HEADER)
         YAML().dump(entry, f)
-    logger.debug(f"created {path}")
+    logger.info(f"created {path}")
     return path
 
 
@@ -167,6 +169,9 @@ class AuthorIdFileError(ValueError):
 
 def generate_work_id_from_author_id(author_id_file, work_id_file):
     """著者識別子一覧のExcelファイルから、資料識別子一覧のExcelファイルを作成する"""
+    # pandasは多くのメモリを使用するため、Excelファイルを読み書きするときのみ読み込む
+    import pandas as pd
+
     configure_openalex()
 
     # Excelファイルを読み込み

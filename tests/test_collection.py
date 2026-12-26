@@ -64,10 +64,10 @@ def generate():
     return runner.invoke(app, ["generate"])
 
 
-def test_generate_collections(project):
+def test_generate_collections(project, caplog):
     result = generate()
     assert result.exit_code == 0, result.output
-    assert "警告" not in result.output
+    assert "があります" not in caplog.text
     public = project / "public"
     # 資料はすべて、公開用のフォルダの直下に出力する
     for path in ENTRY_IDS:
@@ -191,7 +191,7 @@ def test_resourcesync(project):
     }
 
 
-def test_move_between_collections(project):
+def test_move_between_collections(project, caplog):
     """資料を移動してもURLは変わらない。work フォルダにないコレクションのフォルダは警告する"""
     assert generate().exit_code == 0
     shutil.move(project / "work/_kiyo/2_article", project / "work/2_article")
@@ -199,12 +199,16 @@ def test_move_between_collections(project):
     result = generate()
     assert result.exit_code == 0, result.output
     message = "コレクションのフォルダ public/collections/kiyo/vol1 があります"
-    assert message in result.output
+    assert message in caplog.text
     # 取り下げた資料は、これまでと同じく警告する
-    assert "資料のフォルダ public/3 があります" in result.output
-    assert "public/2 があります" not in result.output
-    assert message in runner.invoke(app, ["verify"]).output
-    assert message not in runner.invoke(app, ["verify", "--entry", "1"]).output
+    assert "資料のフォルダ public/3 があります" in caplog.text
+    assert "public/2 があります" not in caplog.text
+    caplog.clear()
+    runner.invoke(app, ["verify"])
+    assert message in caplog.text
+    caplog.clear()
+    runner.invoke(app, ["verify", "--entry", "1"])
+    assert message not in caplog.text
 
 
 def test_verify(project):
@@ -234,6 +238,10 @@ def test_check_expired_embargo(project):
         yaml.dump(entry, f)
     result = runner.invoke(app, ["check-expired-embargo"])
     assert "_kiyo/2_article/jpcoar20.yaml" in result.output
+    # --update で、コレクションの中の資料も更新する
+    result = runner.invoke(app, ["check-expired-embargo", "--update"])
+    assert result.exit_code == 0, result.output
+    assert runner.invoke(app, ["check-expired-embargo"]).output == ""
 
 
 def test_import_skips_entry_in_collection(project):
@@ -354,14 +362,14 @@ def test_collection_index_pagination(empty_project):
     ]
 
 
-def test_leftover_removed_collection(project):
+def test_leftover_removed_collection(project, caplog):
     """最上位のコレクションを work フォルダから削除すると、公開用のフォルダに残ったフォルダを警告する"""
     assert generate().exit_code == 0
     shutil.move(project / "work/_kiyo", project / "archive/_kiyo")
     result = generate()
     assert result.exit_code == 0, result.output
-    assert "コレクションのフォルダ public/collections/kiyo があります" in result.output
-    assert "public/collections があります" not in result.output
+    assert "コレクションのフォルダ public/collections/kiyo があります" in caplog.text
+    assert "public/collections があります" not in caplog.text
     # 一覧ページには、削除したコレクションへのリンクを残さない
     links = page_links(project / "public/collections/index.html")
     assert "kiyo/index.html" not in links

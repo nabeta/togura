@@ -1,4 +1,6 @@
+import datetime
 import hashlib
+import logging
 import os
 import shutil
 from collections import Counter
@@ -9,7 +11,14 @@ from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from togura import fixity, ro_crate
-from togura.cli import app, create_project_files, warn_leading_zero_dirs
+from togura.cli import (
+    app,
+    create_project_files,
+    load_entries,
+    to_plain,
+    warn_leading_zero_dirs,
+)
+from togura.progress import ProgressDisplay
 
 runner = CliRunner()
 SAMPLE_YAML = (
@@ -69,6 +78,83 @@ def test_generate(project):
         assert (project / "public" / name).is_file()
     # 画像ファイルのない資料には、IIIFマニフェストを出力しない
     assert not (project / "public" / "1" / "manifest.json").exists()
+
+
+def container_types(value) -> set[type]:
+    """値に含まれる、すべての階層の辞書・リスト・文字列の型"""
+    types = {type(value)} if isinstance(value, dict | list | str) else set()
+    if isinstance(value, dict):
+        children = [*value.keys(), *value.values()]
+    else:
+        children = value if isinstance(value, list) else []
+    return types.union(*(container_types(child) for child in children))
+
+
+@pytest.mark.parametrize(
+    "yaml_path",
+    sorted(SAMPLE_YAML.parent.parent.glob("*/jpcoar20.yaml")),
+    ids=lambda path: path.parent.name,
+)
+def test_to_plain_samples(yaml_path):
+    entry = YAML().load(yaml_path.read_text(encoding="utf-8"))
+    plain = to_plain(entry)
+    assert plain == entry
+    assert list(plain) == list(entry)
+    assert container_types(plain) <= {dict, list, str}
+
+
+def test_to_plain_values():
+    """日付や数値などの値と、アンカー・マージキーで参照した値を保持する"""
+    entry = YAML().load(
+        "date: 2024-01-02\n"
+        "integer: 10\n"
+        "float: 1.50\n"
+        "boolean: true\n"
+        "empty:\n"
+        "empty_list: []\n"
+        "quoted: '010'\n"
+        "folded: >-\n  a\n  b\n"
+        "base: &base {lang: ja}\n"
+        "alias: *base\n"
+        "merged:\n  <<: *base\n  name: 名前\n"
+    )
+    plain = to_plain(entry)
+    assert plain == {
+        "date": datetime.date(2024, 1, 2),
+        "integer": 10,
+        "float": 1.5,
+        "boolean": True,
+        "empty": None,
+        "empty_list": [],
+        "quoted": "010",
+        "folded": "a b",
+        "base": {"lang": "ja"},
+        "alias": {"lang": "ja"},
+        "merged": {"lang": "ja", "name": "名前"},
+    }
+    assert container_types(plain) <= {dict, list, str}
+    # XMLなどに出力する文字列も変わらない
+    for key in ["date", "integer", "float", "boolean", "quoted", "folded"]:
+        assert str(plain[key]) == str(entry[key])
+
+
+def test_to_plain_shares_keys():
+    """繰り返し使用するキーは、資料ごとに保持せず、同じ文字列を共有する"""
+    text = "title:\n  - title: 紀要\n    lang: ja\n1: 数値のキー\n"
+    first, second = (to_plain(YAML().load(text)) for _ in range(2))
+    assert first == {"title": [{"title": "紀要", "lang": "ja"}], 1: "数値のキー"}
+    for a, b in [(first, second), (first["title"][0], second["title"][0])]:
+        assert all(x is y for x, y in zip(a, b, strict=True))
+
+
+def test_load_entries_returns_plain_values(project):
+    """YAMLに書き戻すための情報を保持せず、メモリの使用量を抑える"""
+    path = add_work(project, "1_bulletin")
+    with ProgressDisplay() as progress:
+        [(loaded_path, entry)] = load_entries([path], progress)
+    assert loaded_path == path
+    assert entry["id"] == "1"
+    assert container_types(entry) <= {dict, list, str}
 
 
 def test_generate_reads_each_yaml_once(project, monkeypatch):
@@ -192,6 +278,71 @@ def test_generate_missing_metadata(project):
     assert "'type'にエラーがあります" in result.output
 
 
+def set_title(work: Path, title_yaml: str) -> Path:
+    """メタデータのタイトルを、YAMLで記述した title_yaml に置き換える（空の場合は項目を削除する）"""
+    yaml = YAML()
+    yaml_path = work / "jpcoar20.yaml"
+    entry = yaml.load(yaml_path.read_text(encoding="utf-8"))
+    del entry["title"]
+    entry.update(yaml.load(title_yaml) or {})
+    with open(yaml_path, "w", encoding="utf-8") as f:
+        yaml.dump(entry, f)
+    return yaml_path
+
+
+@pytest.mark.parametrize(
+    "title_yaml",
+    [
+        "",
+        "title:",
+        "title: []",
+        "title: タイトル",
+        "title: [タイトル]",
+        "title: [{lang: ja}]",
+        "title: [{title: , lang: ja}]",
+        "title: [{title: ' ', lang: ja}]",
+        "title: [{title: 2024, lang: ja}]",
+        "title: [{title: タイトル, lang: ja}, {title: '', lang: en}]",
+    ],
+)
+def test_generate_invalid_title(project, title_yaml):
+    """タイトルがない場合は、ファイルを出力する前にエラーを表示して終了する"""
+    yaml_path = set_title(add_work(project, "1_bulletin"), title_yaml)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "タイトル（title）がないか、書式が正しくありません" in result.output
+    assert str(yaml_path) in result.output
+    assert not (project / "public" / "1").exists()
+    assert list((project / "checksums").iterdir()) == []
+
+
+@pytest.mark.parametrize("encoding", ["cp932", "euc_jp", "utf-16"])
+def test_generate_not_utf8(project, encoding):
+    """メタデータの文字コードがUTF-8でない場合は、ファイルを出力する前にエラーを表示して終了する"""
+    add_work(project, "1_bulletin")
+    yaml_path = add_work(project, "2_bulletin") / "jpcoar20.yaml"
+    yaml_path.write_text("title:\n- title: 紀要\n  lang: ja\n", encoding=encoding)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "エラー: メタデータの文字コードがUTF-8ではありません。" in result.output
+    assert str(yaml_path) in result.output
+    assert not (project / "public" / "1").exists()
+
+
+def test_generate_lists_all_entries_without_title(project):
+    invalid = [
+        set_title(add_work(project, name), "title: []")
+        for name in ["1_bulletin", "3_bulletin"]
+    ]
+    valid = add_work(project, "2_bulletin") / "jpcoar20.yaml"
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert result.output.splitlines()[1:] == [str(path) for path in invalid]
+    assert str(valid) not in result.output
+
+
 def test_generate_too_long_abstract(project):
     """JaLCの文字数の上限を超える抄録があればエラーを表示して終了する"""
     work = add_work(project, "1_bulletin")
@@ -216,36 +367,36 @@ WARNING = "の名前が0で始まっています。登録番号は0で始めな�
 
 
 @pytest.mark.parametrize("dir_name", ["01_bulletin", "0_bulletin", "007_bulletin"])
-def test_generate_warns_leading_zero_dir(project, dir_name):
+def test_generate_warns_leading_zero_dir(project, dir_name, caplog):
     """名前が0で始まるフォルダがあれば警告を表示し、出力は続ける"""
     add_work(project, dir_name)
     add_work(project, "2_bulletin")
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
-    assert f"警告: フォルダ {dir_name} {WARNING}" in result.output
+    assert f"フォルダ {dir_name} {WARNING}" in caplog.messages
     # 警告は0で始まるフォルダのみ
-    assert result.output.count(WARNING) == 1
+    assert caplog.text.count(WARNING) == 1
     assert "構築処理が完了しました" in result.output
     entry_id = dir_name.split("_")[0]
     assert (project / "public" / entry_id / "jpcoar20.xml").is_file()
 
 
-def test_generate_no_warning_without_leading_zero(project):
+def test_generate_no_warning_without_leading_zero(project, caplog):
     """0で始まるフォルダがなければ警告を表示しない"""
     add_work(project, "1_bulletin")
     add_work(project, "10_bulletin")
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
-    assert WARNING not in result.output
+    assert WARNING not in caplog.text
 
 
-def test_warn_leading_zero_dirs_ignores_files(tmp_path, capsys):
+def test_warn_leading_zero_dirs_ignores_files(tmp_path, caplog):
     """0で始まる名前でもフォルダでなければ警告しない"""
     (tmp_path / "01_bulletin").mkdir()
     (tmp_path / "0_memo.txt").write_text("memo", encoding="utf-8")
     warn_leading_zero_dirs(sorted(tmp_path.iterdir()))
-    assert capsys.readouterr().err.splitlines() == [
-        f"警告: フォルダ 01_bulletin {WARNING}"
+    assert caplog.record_tuples == [
+        ("togura.cli", logging.WARNING, f"フォルダ 01_bulletin {WARNING}")
     ]
 
 
@@ -591,28 +742,39 @@ def test_generate_stops_when_copy_is_corrupted(project, monkeypatch):
     assert not (project / "public" / "resourcelist.xml").exists()
 
 
-def test_generate_warns_leftover_data_file(project):
+def test_generate_warns_leftover_data_file(project, caplog):
     """work フォルダから削除したファイルが公開用のフォルダに残っていれば、警告を表示し、ファイルは削除しない"""
     work = add_work(project, "1_bulletin")
     (work / "fulltext.pdf").write_bytes(b"%PDF")
     (work / "old.pdf").write_bytes(b"old")
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
-    assert "警告" not in result.output
+    assert "公開用のフォルダに" not in caplog.text
 
     # ファイルの削除は、チェックサムの記録を更新して受け入れる必要がある
     (work / "old.pdf").unlink()
     result = runner.invoke(app, ["generate", "--accept-changes", "1"])
     assert result.exit_code == 0, result.output
     assert (
-        "警告: 公開用のフォルダに、work フォルダにないファイル public/1/data/old.pdf があります"
-        in result.output
+        "公開用のフォルダに、work フォルダにないファイル public/1/data/old.pdf があります"
+        in caplog.text
     )
     assert (project / "public" / "1" / "data" / "old.pdf").is_file()
     assert "構築処理が完了しました" in result.output
 
 
-def test_generate_warns_leftover_entry_dir(project):
+def test_generate_warns_existing_robots_txt(project, caplog):
+    """自分で作成した robots.txt がある場合は、上書きせずに警告を表示する"""
+    add_work(project, "1_bulletin")
+    robots = project / "public" / "robots.txt"
+    robots.write_text("User-agent: *\n", encoding="utf-8")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert "public/robots.txt はToguraが作成したものではないため" in caplog.text
+    assert robots.read_text(encoding="utf-8") == "User-agent: *\n"
+
+
+def test_generate_warns_leftover_entry_dir(project, caplog):
     """work フォルダにない資料のフォルダが公開用のフォルダに残っていれば、警告を表示し、フォルダは削除しない"""
     add_work(project, "1_bulletin")
     work2 = add_work(project, "2_withdrawn")
@@ -622,8 +784,8 @@ def test_generate_warns_leftover_entry_dir(project):
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
     assert (
-        "警告: 公開用のフォルダに、work フォルダにない資料のフォルダ public/2 があります"
-        in result.output
+        "公開用のフォルダに、work フォルダにない資料のフォルダ public/2 があります"
+        in caplog.text
     )
-    assert "public/1 " not in result.output
+    assert "public/1 " not in caplog.text
     assert (project / "public" / "2").is_dir()
