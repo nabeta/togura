@@ -128,18 +128,21 @@ def collection_page_filename(number: int) -> str:
 def write_collection_pages(
     env: Environment,
     output_dir: Path,
-    collection_paths: list[str],
+    collection_dirs: dict[str, Path],
     collection_entries: dict[str, list],
     site_name: str,
     per_page: int,
 ) -> None:
     """コレクションごとの一覧ページ（collections/<コレクション名>/index.html、index2.html など）を出力する
 
-    直下のコレクションへのリンクと、直下の資料の一覧を表示する。資料は per_page 件ずつの
-    ページに分け、資料がなくても1ページ目は出力する。collection_entries は、コレクションの
-    パスごとの、直下の資料の一覧
+    コレクションのタイトルと説明、直下のコレクションへのリンク、直下の資料の一覧を表示する。
+    資料は per_page 件ずつのページに分け、資料がなくても1ページ目は出力する。
+    collection_dirs は、コレクションのパスごとの、work フォルダのコレクションのフォルダ。
+    collection_entries は、コレクションのパスごとの、直下の資料の一覧
     """
-    for path in collection_paths:
+    collection_paths = list(collection_dirs)
+    for path, source_dir in collection_dirs.items():
+        info = collection.load_info(source_dir)
         parent = collection.parent_path(path)
         collection_dir = output_dir / path
         collection_dir.mkdir(parents=True, exist_ok=True)
@@ -154,6 +157,8 @@ def write_collection_pages(
                 collection_dir / collection_page_filename(page.number),
                 env.get_template("collection.j2").render(
                     name=Path(path).name,
+                    titles=list(info.titles.items()),
+                    descriptions=list(info.descriptions.items()),
                     # 最上位のコレクションでは、collections/index.html へのリンクにする
                     parent_name=(
                         Path(parent).name
@@ -284,10 +289,11 @@ def generate(
         )
 
     # コレクションごとの一覧ページを出力する
-    collection_paths = collection.public_paths(data_dir)
+    collection_dirs = collection.collection_dirs(data_dir)
+    collection_paths = list(collection_dirs)
     write_collections_index(env, output_dir, collection_paths, conf.site_name)
     write_collection_pages(
-        env, output_dir, collection_paths, collection_entries, conf.site_name, per_page
+        env, output_dir, collection_dirs, collection_entries, conf.site_name, per_page
     )
 
     # 一覧ページ（index1.html など）を出力する

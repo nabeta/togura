@@ -13,7 +13,10 @@ from togura import html
 
 PACKAGE_DIR = Path(__file__).parent.parent / "src" / "togura"
 TEMPLATE_DIR = PACKAGE_DIR / "templates"
-SAMPLE_DIRS = sorted(p for p in (PACKAGE_DIR / "samples").iterdir() if p.is_dir())
+# コレクションのサンプル（名前が _ で始まるフォルダ）は除く
+SAMPLE_DIRS = sorted(
+    p.parent for p in (PACKAGE_DIR / "samples").glob("*/jpcoar20.yaml")
+)
 NOW = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
 BASE_URL = "https://repository.example.jp"
 SITE_NAME = "テストリポジトリ"

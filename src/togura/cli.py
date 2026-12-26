@@ -317,13 +317,20 @@ def check_entry_ids(paths: list[Path]) -> None:
 
 
 def check_collections(collections: list[Path]) -> None:
-    """コレクションのフォルダの名前を確認し、公開用のフォルダを作成できなければエラーを表示して終了する"""
+    """コレクションのフォルダの名前と collection.yml を確認し、正しくなければエラーを表示して終了する"""
     for path in collections:
         name = collection.public_name(path)
         if not name or name.startswith("."):
             exit_with_error(
                 f"コレクションのフォルダ {path.name} の名前が正しくありません。_ のあとに . 以外の文字で始まる名前を入力してください。",
                 path,
+            )
+        try:
+            collection.load_info(path)
+        except collection.CollectionFileError as e:
+            exit_with_error(
+                f"コレクションの {collection.COLLECTION_FILENAME} の{e}",
+                path / collection.COLLECTION_FILENAME,
             )
 
 

@@ -13,7 +13,7 @@ from resync import ChangeList, ResourceList
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
-from togura import html, importer, sitemap, verify
+from togura import collection, html, importer, sitemap, verify
 from togura.cli import app, create_project_files
 
 runner = CliRunner()
@@ -396,3 +396,109 @@ def test_sitemap(project):
         "collections/kiyo/%E7%AC%AC1%E5%B7%BB/index.html",
         *(f"{entry_id}/ro-crate-preview.html" for entry_id in ENTRY_IDS),
     ]
+
+
+def write_collection_file(directory: Path, text: str, encoding="utf-8") -> Path:
+    path = directory / "collection.yml"
+    path.write_text(text, encoding=encoding)
+    return path
+
+
+def collection_page(project: Path, path: str):
+    return lxml_html.parse(str(project / "public/collections" / path)).getroot()
+
+
+def texts(page, xpath):
+    return [(e.get("lang"), e.text) for e in page.xpath(xpath)]
+
+
+def test_collection_sample(empty_project):
+    """サンプルの collection.yml のタイトルと説明を、コレクションの一覧ページに表示する"""
+    shutil.copytree(
+        empty_project / "samples/_test_collection",
+        empty_project / "work/_test_collection",
+    )
+    result = generate()
+    assert result.exit_code == 0, result.output
+    page = collection_page(empty_project, "test_collection/index.html")
+    assert page.findtext(".//title") == ("テストコレクション | 鳥座大学機関リポジトリ")
+    assert texts(page, "//h1") == [("ja", "テストコレクション")]
+    assert texts(page, "//p[@lang]") == [
+        ("en", "Test collection"),
+        ("ja", "テスト用のコレクションです。"),
+        ("en", "This is a test collection."),
+    ]
+
+
+def test_collection_title_and_description(project):
+    write_collection_file(
+        project / "work/_kiyo",
+        "title:\n  en: Bulletin <A&B>\n"
+        "description:\n  ja: |\n    紀要の説明です。\n    <b>年1回</b>発行しています。\n",
+    )
+    result = generate()
+    assert result.exit_code == 0, result.output
+
+    # HTMLのタグはエスケープし、改行は保持する
+    page = collection_page(project, "kiyo/index.html")
+    assert texts(page, "//h1") == [("en", "Bulletin <A&B>")]
+    assert texts(page, "//p[@lang]") == [
+        ("ja", "紀要の説明です。\n<b>年1回</b>発行しています。")
+    ]
+
+    # collection.yml のないコレクションでは、フォルダ名を表示する
+    page = collection_page(project, "kiyo/vol1/index.html")
+    assert texts(page, "//h1") == [(None, "vol1")]
+    assert texts(page, "//p[@lang]") == []
+    # collection.yml は公開用のフォルダにコピーしない
+    assert list((project / "public").rglob("collection.yml")) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "titles", "descriptions"),
+    [
+        ("", {}, {}),
+        ("title:\ndescription:\n", {}, {}),
+        ("title:\n  ja: 紀要\n  en:\n", {"ja": "紀要"}, {}),
+        ("description:\n  ja: 説明\n", {}, {"ja": "説明"}),
+        ('title:\n  ja: "2024"\n', {"ja": "2024"}, {}),
+    ],
+)
+def test_load_collection_info(tmp_path, text, titles, descriptions):
+    directory = tmp_path / "_kiyo"
+    directory.mkdir()
+    write_collection_file(directory, text)
+    assert collection.load_info(directory) == collection.CollectionInfo(
+        titles, descriptions
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "encoding", "message"),
+    [
+        ("title: [\n", "utf-8", "YAMLの書式が正しくありません"),
+        ("紀要\n", "utf-8", "書式が正しくありません"),
+        ("title: 紀要\n", "utf-8", "title の書式が正しくありません"),
+        ("title:\n  ja: 2024\n", "utf-8", "title の ja が文字列ではありません"),
+        ("description: [説明]\n", "utf-8", "description の書式が正しくありません"),
+        ("title:\n  ja: 紀要\n", "cp932", "文字コードがUTF-8ではありません"),
+    ],
+)
+def test_invalid_collection_file(project, text, encoding, message):
+    """collection.yml が正しくなければ、ファイルを出力する前にエラーを表示して終了する"""
+    path = write_collection_file(project / "work/_kiyo/_vol1", text, encoding)
+    result = generate()
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "エラー: コレクションの collection.yml の" in result.output
+    assert message in result.output
+    assert str(path) in result.output
+    assert not (project / "public/1").exists()
+
+
+def test_collection_file_outside_collection(project):
+    """コレクションではない work フォルダの直下の collection.yml は、ほかのファイルと同じくエラーにする"""
+    write_collection_file(project / "work", "title: 紀要\n")
+    result = generate()
+    assert result.exit_code == 1
+    assert "work フォルダにファイル collection.yml があります" in result.output
