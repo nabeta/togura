@@ -9,7 +9,8 @@ from typing import ClassVar
 
 import pandas as pd
 import pytest
-from requests import HTTPError
+import requests
+from pyalex.api import QueryError
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
@@ -17,6 +18,14 @@ from togura import importer, jpcoar
 from togura.cli import app
 
 runner = CliRunner()
+
+
+def http_error(status_code):
+    """OpenAlexのエラーの応答"""
+    response = requests.Response()
+    response.status_code = status_code
+    return requests.HTTPError(str(status_code), response=response)
+
 
 WORK_A = {
     "doi": "https://doi.org/10.5555/a",
@@ -71,7 +80,9 @@ class FakeWorks:
     def __getitem__(self, doi):
         FakeWorks.requested.append(doi)
         if doi not in FakeWorks.works:
-            raise HTTPError("404")
+            raise http_error(404)
+        if isinstance(FakeWorks.works[doi], Exception):
+            raise FakeWorks.works[doi]
         return FakeWorks.works[doi]
 
 
@@ -393,6 +404,134 @@ def test_import_missing_columns(project):
     result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
     assert result.exit_code == 1
     assert "エラー: works.xlsx に id、url 列がありません。" in result.output
+
+
+def write_doi_rows(project, *names):
+    """登録番号1001から順に、DOIの行を作成する"""
+    pd.DataFrame(
+        {
+            "id": range(1001, 1001 + len(names)),
+            "url": [f"https://doi.org/10.5555/{name}" for name in names],
+        }
+    ).to_excel(project / "works.xlsx", index=False)
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (requests.ConnectionError("down"), "OpenAlexに接続できませんでした"),
+        (requests.ConnectTimeout(), "OpenAlexに接続できませんでした"),
+        (QueryError("Invalid API key"), "APIキーが正しくありません"),
+        (http_error(401), "APIキーが正しくありません"),
+        (http_error(429), "アクセスが多すぎる"),
+    ],
+)
+def test_import_stops_when_openalex_is_unavailable(project, fake_works, error, message):
+    """途中で終了しても作成済みのファイルを表示し、再度実行すると残りを作成する"""
+    fake_works.works["https://doi.org/10.5555/x"] = error
+    write_doi_rows(project, "a", "x", "b")
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert message in result.output
+    assert "途中で終了しました" in result.output
+    assert "1件のメタデータファイルを作成しました。" in result.output
+    assert [p.name[:4] for p in (project / "work").iterdir()] == ["1001"]
+    assert "https://doi.org/10.5555/b" not in fake_works.requested
+
+    fake_works.works["https://doi.org/10.5555/x"] = WORK_A
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert result.exit_code == 0, result.output
+    assert "2件のメタデータファイルを作成しました。" in result.output
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (requests.ReadTimeout(), "取得できませんでした（ReadTimeout）"),
+        (http_error(500), "取得できませんでした（HTTP 500）"),
+        (http_error(404), "見つかりませんでした"),
+    ],
+)
+def test_import_skips_openalex_error(project, fake_works, caplog, error, message):
+    """1件だけの問題の場合は、その資料をスキップして続ける"""
+    fake_works.works["https://doi.org/10.5555/x"] = error
+    write_doi_rows(project, "x", "a")
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert result.exit_code == 0, result.output
+    assert message in caplog.text
+    assert [p.name[:4] for p in (project / "work").iterdir()] == ["1002"]
+
+
+@pytest.mark.parametrize("content", [b"id,url\n", b"PK\x03\x04broken", b""])
+@pytest.mark.parametrize("name", ["works.xlsx", "works.csv", "works.xls"])
+def test_import_not_excel(project, name, content):
+    (project / name).write_bytes(content)
+    result = runner.invoke(app, ["work-file", "import", name])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert f"エラー: {name} を読み込めませんでした。" in result.output
+
+
+@pytest.mark.parametrize(
+    ("status_code", "body", "expected"),
+    [
+        (404, {"error": "Not found"}, None),
+        (401, {"error": "Invalid API key"}, importer.OpenAlexApiKeyError),
+        (429, {"error": "Rate limit"}, importer.OpenAlexUnavailableError),
+        (503, {"error": "Unavailable"}, importer.OpenAlexError),
+        (200, {"id": "https://openalex.org/W1"}, {"id": "https://openalex.org/W1"}),
+    ],
+)
+def test_openalex_responses(monkeypatch, status_code, body, expected):
+    """pyalexを使用して、タイムアウトを指定して接続し、応答に応じて処理する"""
+    requested = []
+
+    def send(self, request, timeout=None, **kwargs):
+        requested.append((request.url, timeout))
+        response = requests.Response()
+        response.status_code = status_code
+        response._content = json.dumps(body).encode()
+        response.request, response.url = request, request.url
+        return response
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+    doi_url = "https://doi.org/10.5555/a"
+    if isinstance(expected, type):
+        with pytest.raises(expected) as e:
+            importer.find_openalex_work(doi_url)
+        assert e.type is expected
+    else:
+        assert importer.find_openalex_work(doi_url) == expected
+    [(url, timeout)] = requested
+    assert url.startswith("https://api.openalex.org/works/")
+    assert timeout == importer.REQUEST_TIMEOUT
+
+
+def test_openalex_paginate_timeout(monkeypatch):
+    """著者の論文の一覧を取得する場合も、すべてのページでタイムアウトを指定する"""
+    timeouts = []
+
+    def send(self, request, timeout=None, **kwargs):
+        timeouts.append(timeout)
+        last = len(timeouts) == 2
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(
+            {
+                "results": [{"doi": f"https://doi.org/10.5555/{len(timeouts)}"}],
+                "meta": {"next_cursor": None if last else "next"},
+            }
+        ).encode()
+        response.request, response.url = request, request.url
+        return response
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+    assert importer.orcid_works("https://orcid.org/0000-0002-9986-7223") == [
+        "https://doi.org/10.5555/1",
+        "https://doi.org/10.5555/2",
+    ]
+    assert timeouts == [importer.REQUEST_TIMEOUT] * 2
 
 
 def test_import_missing_file(project):

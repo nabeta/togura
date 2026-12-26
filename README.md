@@ -234,6 +234,8 @@ DOIのある論文については、[OpenAlexのWebAPI](https://help.openalex.or
 togura work-file create-by-author-id authors.xlsx works.xlsx
 ```
 
+`works.xlsx`がすでにある場合は、記入した登録番号が失われないよう、エラーになります。別のファイル名を指定するか、上書きしてもよい場合は`--overwrite`オプションを指定してください。
+
 `works.xlsx`の書式は以下のようになっています。
 
 | id | url | publication_year | oa_status |
@@ -265,6 +267,8 @@ togura work-file import works.xlsx
 - CiNii Researchがアクセスを制限しているなど、CiNii Researchからメタデータを取得できない行
 - `work`フォルダに同じ登録番号の資料のフォルダがすでにある行。作成済みのメタデータファイルは上書きしません
 - OpenAlexに書誌情報がない行
+
+OpenAlexに接続できない場合や、OpenAlexのAPIキーが正しくない場合は、途中で終了します。原因を解消して、再度同じコマンドを実行してください。作成済みの資料はスキップし、残りの資料のメタデータファイルを作成します。
 
 ### リポジトリ公開用ファイルの出力
 

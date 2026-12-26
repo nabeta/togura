@@ -1,5 +1,7 @@
 import math
 import re
+import zipfile
+from contextlib import contextmanager
 from logging import INFO, getLogger
 from pathlib import Path
 from typing import Any
@@ -8,8 +10,8 @@ from urllib.parse import urlparse
 import iso639
 import pyalex
 import requests
-from pyalex import Works
-from requests import HTTPError
+from pyalex.api import QueryError
+from requests.adapters import HTTPAdapter
 from ruamel.yaml import YAML
 
 from togura import cinii, collection
@@ -19,6 +21,9 @@ logger = getLogger(__name__)
 logger.setLevel(INFO)
 
 
+# 外部のWebAPIへのリクエストのタイムアウト（秒）
+REQUEST_TIMEOUT = 30
+
 # jpcoar20.yaml の先頭に記述する、VSCodeでのメタデータのチェックのための記述
 YAML_SCHEMA_HEADER = "# yaml-language-server: $schema=../../schema/jpcoar.json\n\n"
 
@@ -27,16 +32,116 @@ class WorkIdFileError(ValueError):
     """資料識別子一覧のExcelファイルの書式が正しくない場合のエラー"""
 
 
-def import_from_work_id(file):
-    """資料識別子一覧のExcelファイルから、資料ごとのメタデータファイルを作成する
+class OpenAlexError(Exception):
+    """OpenAlexから書誌情報を取得できなかった場合のエラー"""
 
-    作成したメタデータファイルのパスの一覧を返す
+
+class OpenAlexUnavailableError(OpenAlexError):
+    """接続できない、アクセスが制限されているなど、ほかの資料の書誌情報も取得できない場合のエラー"""
+
+
+class OpenAlexApiKeyError(OpenAlexUnavailableError):
+    """OpenAlexのAPIキーが正しくない場合のエラー"""
+
+
+class ImportStoppedError(Exception):
+    """メタデータの作成を途中で終了した場合のエラー
+
+    created は、それまでに作成したメタデータファイルのパスの一覧
     """
+
+    def __init__(self, message, created):
+        super().__init__(message)
+        self.created = created
+
+
+class TimeoutAdapter(HTTPAdapter):
+    """タイムアウトの指定がないリクエストに、REQUEST_TIMEOUT を指定する"""
+
+    def send(self, request, *args, timeout=None, **kwargs):
+        return super().send(
+            request, *args, timeout=timeout or REQUEST_TIMEOUT, **kwargs
+        )
+
+
+class Works(pyalex.Works):
+    """タイムアウトを指定してOpenAlexに接続する pyalex.Works
+
+    pyalexにはタイムアウトの設定がなく、応答がない場合に待ち続けてしまう。
+    pyalexがクラス名をURLに使用するため、クラス名は Works とする
+    """
+
+    def _get_from_url(self, url, session=None):
+        session = session or requests.Session()
+        session.mount("https://", TimeoutAdapter())
+        return super()._get_from_url(url, session)
+
+
+@contextmanager
+def openalex_errors(target):
+    """OpenAlexへの接続で発生した例外を OpenAlexError にする。target は取得する資料・著者のURL"""
+    try:
+        yield
+    except requests.ConnectionError as e:
+        raise OpenAlexUnavailableError(
+            f"OpenAlexに接続できませんでした（{type(e).__name__}）。ネットワークの接続を確認してください。"
+        ) from e
+    except (requests.RequestException, ValueError) as e:
+        response = getattr(e, "response", None)
+        status_code = response.status_code if response is not None else None
+        # pyalexは、APIキーが正しくない場合に QueryError を送出する
+        if status_code == 401 or (isinstance(e, QueryError) and "API key" in str(e)):
+            raise OpenAlexApiKeyError(
+                "OpenAlexのAPIキーが正しくありません。togura setup コマンドでAPIキーを設定し直してください。"
+            ) from e
+        if status_code == 429:
+            raise OpenAlexUnavailableError(
+                "OpenAlexへのアクセスが多すぎるため、書誌情報を取得できませんでした（HTTP 429）。時間をおいてください。"
+            ) from e
+        reason = f"HTTP {status_code}" if status_code else type(e).__name__
+        raise OpenAlexError(
+            f"{target}の書誌情報をOpenAlexから取得できませんでした（{reason}）"
+        ) from e
+
+
+def find_openalex_work(doi_url):
+    """OpenAlexから書誌情報を取得する。OpenAlexに登録されていなければ None を返す
+
+    そのほかの理由で取得できない場合は OpenAlexError を送出する
+    """
+    with openalex_errors(doi_url):
+        try:
+            return Works()[doi_url]
+        except requests.HTTPError as e:
+            if e.response is None or e.response.status_code != requests.codes.not_found:
+                raise
+    logger.error(f"{doi_url}はOpenAlexで見つかりませんでした")
+    return None
+
+
+def read_excel(file, error_class, **options):
+    """Excelファイルを読み込む。読み込めなければ error_class の例外を送出する"""
     # pandasは多くのメモリを使用するため、Excelファイルを読み書きするときのみ読み込む
     import pandas as pd
 
+    try:
+        return pd.read_excel(file, **options)
+    # Excelの形式でない場合の例外は、ファイルの内容や拡張子によって異なる
+    except (OSError, ValueError, KeyError, ImportError, zipfile.BadZipFile) as e:
+        raise error_class(
+            f"{file} を読み込めませんでした。Excelブック（.xlsx）形式のファイルであることと、"
+            "ほかのソフトウェアで開いていないことを確認してください。"
+        ) from e
+
+
+def import_from_work_id(file):
+    """資料識別子一覧のExcelファイルから、資料ごとのメタデータファイルを作成する
+
+    作成したメタデータファイルのパスの一覧を返す。OpenAlexに接続できないなど、残りの資料の
+    書誌情報も取得できない場合は、ImportStoppedError を送出する
+    """
     # 登録番号は数値ではなくそのままの値で読み込む（空欄があると 1001.0 のようになるため）
-    df = pd.read_excel(file, dtype={"id": object})
+    df = read_excel(file, WorkIdFileError, dtype={"id": object})
     missing_columns = {"id", "url"} - set(df.columns)
     if missing_columns:
         raise WorkIdFileError(
@@ -77,7 +182,10 @@ def import_from_work_id(file):
             continue
 
         if doi_url is not None:
-            entry = entry_from_openalex(doi_url)
+            try:
+                entry = entry_from_openalex(doi_url)
+            except OpenAlexUnavailableError as e:
+                raise ImportStoppedError(str(e), created) from e
         else:
             entry = entry_from_cinii(url.strip())
         if entry is not None:
@@ -87,13 +195,18 @@ def import_from_work_id(file):
 
 
 def entry_from_openalex(doi_url):
-    """OpenAlexからメタデータを取得する。見つからなければ None を返す"""
+    """OpenAlexからメタデータを取得する。取得できなければ None を返す
+
+    ほかの資料のメタデータも取得できない場合は、OpenAlexUnavailableError を送出する
+    """
     try:
-        work = Works()[doi_url]
-    except HTTPError:
-        logger.error(f"{doi_url}は見つかりませんでした")
+        work = find_openalex_work(doi_url)
+    except OpenAlexUnavailableError:
+        raise
+    except OpenAlexError as e:
+        logger.error(f"{e}。スキップしました")
         return None
-    return generate_entry(work)
+    return generate_entry(work) if work is not None else None
 
 
 def entry_from_cinii(url):
@@ -159,23 +272,24 @@ WORK_ID_COLUMNS = [
     "openalex_url",
 ]
 
-# 外部のWebAPIへのリクエストのタイムアウト（秒）
-REQUEST_TIMEOUT = 30
-
 
 class AuthorIdFileError(ValueError):
     """著者識別子一覧のExcelファイルの書式が正しくない場合のエラー"""
 
 
 def generate_work_id_from_author_id(author_id_file, work_id_file):
-    """著者識別子一覧のExcelファイルから、資料識別子一覧のExcelファイルを作成する"""
+    """著者識別子一覧のExcelファイルから、資料識別子一覧のExcelファイルを作成する
+
+    著者の論文の一覧をOpenAlexから取得できない場合と、OpenAlexのAPIキーが正しくない場合は、
+    ファイルを作成せずに OpenAlexError を送出する
+    """
     # pandasは多くのメモリを使用するため、Excelファイルを読み書きするときのみ読み込む
     import pandas as pd
 
     configure_openalex()
 
     # Excelファイルを読み込み
-    author_df = pd.read_excel(author_id_file)
+    author_df = read_excel(author_id_file, AuthorIdFileError)
     if "url" not in author_df.columns:
         raise AuthorIdFileError(
             f"{author_id_file} に url 列がありません。著者のORCIDやresearchmapのURLを url 列に記入してください。"
@@ -222,12 +336,19 @@ def fetch_work(work_id):
 
 
 def fetch_openalex_work(doi_url):
-    """OpenAlexから書誌情報とオープンアクセスの情報を取得する"""
+    """OpenAlexから書誌情報とオープンアクセスの情報を取得する
+
+    取得できなければURLのみを記入した行を返す。ただし、APIキーが正しくない場合は
+    OpenAlexApiKeyError を送出する
+    """
     try:
-        work = Works()[doi_url]
-    except HTTPError:
-        # OpenAlexに検索結果がなかった場合
-        logger.error(f"{doi_url}は見つかりませんでした")
+        work = find_openalex_work(doi_url)
+    except OpenAlexApiKeyError:
+        raise
+    except OpenAlexError as e:
+        logger.error(f"{e}（{doi_url}はURLのみを記入しました）")
+        return work_row(doi_url)
+    if work is None:
         return work_row(doi_url)
 
     best_oa_location = work.get("best_oa_location") or {}
@@ -418,11 +539,12 @@ def orcid_works(orcid_url):
     """OpenAlexから、ORCIDの著者の論文のDOIの一覧を取得する"""
     work_ids = []
     query = Works().filter(authorships={"author": {"orcid": orcid_url}})
-    # 1ページ目だけでなく、すべての論文を取得する
-    for page in query.paginate(per_page=200, n_max=None):
-        for work in page:
-            if work.get("doi"):
-                work_ids.append(normalize_doi_url(work["doi"]))
+    with openalex_errors(orcid_url):
+        # 1ページ目だけでなく、すべての論文を取得する
+        for page in query.paginate(per_page=200, n_max=None):
+            for work in page:
+                if work.get("doi"):
+                    work_ids.append(normalize_doi_url(work["doi"]))
 
     return work_ids
 
