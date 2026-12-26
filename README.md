@@ -31,7 +31,7 @@ Toguraで構築する機関リポジトリでの論文や研究データの公�
     - ハーベスト不可: `https://www.example.ac.jp/togura/`
 - Toguraで扱うファイルは、一律で全体公開となります。ユーザ認証やアクセス元のIPアドレスによる限定公開機能はありません。
     - Toguraにはアクセス制御の機能はありませんが、Webサーバの設定（`.htaccess`など）によってパスワードやIPアドレスによるアクセス制御をかけることは可能です。
-- Toguraの画面のデザインを変更するには、HTMLテンプレートファイルを直接編集する必要があります。
+- Toguraの画面のデザインを変更するには、HTMLテンプレートファイルを直接編集する必要があります（「[テンプレートの更新](#テンプレートの更新)」「[ロゴの変更](#ロゴの変更)」を参照）。
 - Togura自体に検索機能はありません。作業中のファイルは自分のパソコンの検索機能、公開中のファイルはCiNii Researchなどのハーベスト先や検索エンジンで検索する必要があります。
 - Togura自体に利用統計機能はありません。別途Google Analyticsなどのアクセス統計機能を用意する必要があります。
 - Togura自体にファイルのアップロード機能はありません。研究者によるセルフアーカイブを実現するには、別途アップロード用のフォームを用意する必要があります。
@@ -178,7 +178,7 @@ VSCodeでのメタデータのチェック機能を動作させるには、`jpco
 注意: この機能は現在開発中です。
 
 著者の識別子（ORCIDやresearchmapのURL）を記入したExcelファイルをもとに、その著者の論文のDOIやCiNii ResearchのURLの一覧のExcelファイルを自動的に作成することができます。また、そのExcelファイルをもとに、Toguraのメタデータファイルを一括で作成することができます。  
-DOIのある論文については、[OpenAlexのWebAPI](https://docs.openalex.org/how-to-use-the-api/api-overview)を用いて、その論文のライセンスやオープンアクセスの状況（ゴールドオープンアクセス・グリーンオープンアクセスなど）の情報を自動的に取得し、Excelファイルに保存します。
+DOIのある論文については、[OpenAlexのWebAPI](https://help.openalex.org/api/)を用いて、その論文のライセンスやオープンアクセスの状況（ゴールドオープンアクセス・グリーンオープンアクセスなど）の情報を自動的に取得し、Excelファイルに保存します。
 
 実行する前に`togura setup`コマンドを用いて、OpenAlexのAPIキーを設定してください。OpenAlexのAPIキーは、OpenAlexのアカウントを作成後、[設定画面](https://openalex.org/settings/api)で確認できます。  
 次に、自機関に所属する研究者のORCIDやresearchmapのURLの一覧を、Excelで作成します。以下のように`url`列を作成し、その列にORCIDやresearchmapのURLを記述します。ここでは`authors.xlsx`という名前で一覧のExcelファイルを作成し、Toguraのフォルダに保存したものとします。
@@ -551,7 +551,7 @@ togura verify --remote --entry 1001
 ### バックアップとリストア
 
 バックアップはToguraのフォルダをコピーするだけで行えます。外付けディスクなどにコピーしておいてください。  
-バックアップのファイルが破損していないかは、`--dir`にバックアップのToguraのフォルダを指定して`togura verify`コマンドを実行すると確認できます。バックアップに含まれる`checksums`フォルダの記録と比べるため、ファイルの更新日時を保持してコピーしてください（エクスプローラーやFinderでのコピーでは保持されます）。以下は、バックアップが`D:\togura-backup`にある場合の例です。
+バックアップのファイルが破損していないかは、`--dir`にバックアップのToguraのフォルダを指定して`togura verify`コマンドを実行すると確認できます（「[破損ファイルのチェック](#破損ファイルのチェック)」を参照）。バックアップに含まれる`checksums`フォルダの記録と比べるため、ファイルの更新日時を保持してコピーしてください（エクスプローラーやFinderでのコピーでは保持されます）。以下は、バックアップが`D:\togura-backup`にある場合の例です。
 
 ```sh
 togura verify --dir D:\togura-backup
@@ -567,6 +567,8 @@ togura verify --dir D:\togura-backup
 uv tool upgrade togura
 togura setup --update-templates
 ```
+
+テンプレートを編集していた場合、編集内容は更新後のテンプレートに引き継がれません。更新前のテンプレートは`templates_backup`フォルダに保存されますので、「[テンプレートの更新](#テンプレートの更新)」を参照して、編集内容を反映し直してください。
 
 Toguraで使用するAPIキー（CiNii ResearchやOpenAlex）やMiradorのURLの更新を行うには、`togura setup`コマンドを再度実行してください。
 
