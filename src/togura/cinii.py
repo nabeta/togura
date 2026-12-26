@@ -13,11 +13,10 @@ from urllib.parse import urlparse
 import iso639
 import requests
 
+from togura.webapi import REQUEST_TIMEOUT, doi_url
+
 logger = getLogger(__name__)
 logger.setLevel(DEBUG)
-
-# 外部のWebAPIへのリクエストのタイムアウト（秒）
-REQUEST_TIMEOUT = 30
 
 # Toguraのスキーマ（jpcoar20.yaml のJSON Schema）
 SCHEMA = json.loads(
@@ -82,13 +81,9 @@ def fetch_record(url, api_key=""):
     CiNiiAccessError を送出する
     """
     url = url.strip().removesuffix("/")
-    parsed = urlparse(url)
-    if parsed.hostname == "cir.nii.ac.jp":
-        # https://cir.nii.ac.jp/crid/<CRID>.json
-        request_url = url if url.endswith(".json") else f"{url}.json"
-    else:
-        # CiNii ArticlesのURLは、CiNii Researchのレコードに転送される
-        request_url = url
+    # CiNii ArticlesのURL（https://ci.nii.ac.jp/naid/<NAID>.json）は、
+    # CiNii ResearchのJSONのURL（https://cir.nii.ac.jp/crid/<CRID>.json）に転送される
+    request_url = f"{url.removesuffix('.json')}.json"
 
     try:
         response = requests.get(
@@ -253,10 +248,7 @@ def identifiers(record):
             continue
         match identifier.get("@type"):
             case "DOI":
-                doi = re.sub(
-                    r"^https?://(dx\.)?doi\.org/", "", value, flags=re.IGNORECASE
-                )
-                result.append(f"https://doi.org/{doi}")
+                result.append(doi_url(value))
             case "HDL":
                 hdl = re.sub(
                     r"^https?://hdl\.handle\.net/", "", value, flags=re.IGNORECASE

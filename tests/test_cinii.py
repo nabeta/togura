@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from togura import cinii, importer, jpcoar
 from togura.cli import app
+from togura.webapi import REQUEST_TIMEOUT
 
 runner = CliRunner()
 ROOT = Path(__file__).resolve().parent.parent
@@ -307,7 +308,7 @@ def requests_get(monkeypatch):
             raise state["response"]
         return state["response"]
 
-    monkeypatch.setattr(cinii.requests, "get", get)
+    monkeypatch.setattr(requests, "get", get)
     return state
 
 
@@ -320,7 +321,7 @@ def requests_get(monkeypatch):
         # CiNii ArticlesのURLは転送先からJSONを取得する
         (
             "https://ci.nii.ac.jp/naid/130000000001",
-            "https://ci.nii.ac.jp/naid/130000000001",
+            "https://ci.nii.ac.jp/naid/130000000001.json",
         ),
     ],
 )
@@ -328,7 +329,7 @@ def test_fetch_record(requests_get, url, request_url):
     assert cinii.fetch_record(url) == RECORD
     # APIキーがなければ appid は付けない
     assert requests_get["calls"] == [
-        (request_url, None, {"Accept": "application/ld+json"}, cinii.REQUEST_TIMEOUT)
+        (request_url, None, {"Accept": "application/ld+json"}, REQUEST_TIMEOUT)
     ]
 
 

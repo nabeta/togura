@@ -14,8 +14,9 @@ from pyalex.api import QueryError
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
-from togura import importer, jpcoar
+from togura import collection, importer, jpcoar, openalex
 from togura.cli import app
+from togura.webapi import REQUEST_TIMEOUT
 
 runner = CliRunner()
 
@@ -93,7 +94,7 @@ def no_network(monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError(f"外部に接続しようとしました: {args}")
 
-    monkeypatch.setattr(importer.requests, "get", fail)
+    monkeypatch.setattr(requests, "get", fail)
 
 
 @pytest.fixture
@@ -103,7 +104,7 @@ def fake_works(monkeypatch):
         "https://doi.org/10.5555/b": WORK_MINIMAL,
     }
     FakeWorks.requested = []
-    monkeypatch.setattr(importer, "Works", FakeWorks)
+    monkeypatch.setattr(openalex, "Works", FakeWorks)
     return FakeWorks
 
 
@@ -188,7 +189,7 @@ def test_dir_title(title, expected):
 
 
 def test_generate_entry():
-    assert importer.generate_entry(WORK_A) == {
+    assert openalex.generate_entry(WORK_A) == {
         "title": [{"title": "論文A: テスト/検証"}],
         "type": "journal article",
         "identifier": ["https://doi.org/10.5555/a"],
@@ -223,7 +224,7 @@ def test_generate_entry():
 
 def test_generate_entry_minimal():
     """項目の少ない書誌情報でもエラーにならず、値のない項目は出力しない"""
-    assert importer.generate_entry(WORK_MINIMAL) == {
+    assert openalex.generate_entry(WORK_MINIMAL) == {
         "title": [],
         "type": "journal article",
         "identifier": ["https://doi.org/10.5555/b"],
@@ -328,7 +329,7 @@ def test_import(project, fake_works):
     text = path.read_text(encoding="utf-8")
     assert text.startswith(importer.YAML_SCHEMA_HEADER)
     assert "null" not in text
-    assert load_yaml(path) == importer.generate_entry(WORK_A)
+    assert load_yaml(path) == openalex.generate_entry(WORK_A)
     assert str(path) in result.output
 
 
@@ -395,6 +396,22 @@ def test_import_duplicate_id(project, fake_works):
     result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
     assert "1件のメタデータファイルを作成しました。" in result.output
     assert [p.name for p in (project / "work").iterdir()] == ["1001_論文A_ テスト_検証"]
+
+
+def test_import_reads_work_dir_once(project, fake_works, monkeypatch):
+    """作成済みの資料は、行ごとではなく最初に1回だけ調べる"""
+    calls = []
+
+    def entry_dirs(root):
+        calls.append(root)
+        return original(root)
+
+    original = collection.entry_dirs
+    monkeypatch.setattr(collection, "entry_dirs", entry_dirs)
+    write_doi_rows(project, "a", "b", "a")
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert "3件のメタデータファイルを作成しました。" in result.output
+    assert calls == [project / "work"]
 
 
 def test_import_missing_columns(project):
@@ -477,9 +494,9 @@ def test_import_not_excel(project, name, content):
     ("status_code", "body", "expected"),
     [
         (404, {"error": "Not found"}, None),
-        (401, {"error": "Invalid API key"}, importer.OpenAlexApiKeyError),
-        (429, {"error": "Rate limit"}, importer.OpenAlexUnavailableError),
-        (503, {"error": "Unavailable"}, importer.OpenAlexError),
+        (401, {"error": "Invalid API key"}, openalex.OpenAlexApiKeyError),
+        (429, {"error": "Rate limit"}, openalex.OpenAlexUnavailableError),
+        (503, {"error": "Unavailable"}, openalex.OpenAlexError),
         (200, {"id": "https://openalex.org/W1"}, {"id": "https://openalex.org/W1"}),
     ],
 )
@@ -499,13 +516,13 @@ def test_openalex_responses(monkeypatch, status_code, body, expected):
     doi_url = "https://doi.org/10.5555/a"
     if isinstance(expected, type):
         with pytest.raises(expected) as e:
-            importer.find_openalex_work(doi_url)
+            openalex.find_work(doi_url)
         assert e.type is expected
     else:
-        assert importer.find_openalex_work(doi_url) == expected
+        assert openalex.find_work(doi_url) == expected
     [(url, timeout)] = requested
     assert url.startswith("https://api.openalex.org/works/")
-    assert timeout == importer.REQUEST_TIMEOUT
+    assert timeout == REQUEST_TIMEOUT
 
 
 def test_openalex_paginate_timeout(monkeypatch):
@@ -527,11 +544,11 @@ def test_openalex_paginate_timeout(monkeypatch):
         return response
 
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
-    assert importer.orcid_works("https://orcid.org/0000-0002-9986-7223") == [
+    assert openalex.orcid_works("https://orcid.org/0000-0002-9986-7223") == [
         "https://doi.org/10.5555/1",
         "https://doi.org/10.5555/2",
     ]
-    assert timeouts == [importer.REQUEST_TIMEOUT] * 2
+    assert timeouts == [REQUEST_TIMEOUT] * 2
 
 
 def test_import_missing_file(project):
@@ -567,30 +584,30 @@ SCHEMA_RESOURCE_TYPES = json.loads(
     ],
 )
 def test_openalex_resource_type(openalex_type, expected):
-    assert importer.openalex_resource_type({"type": openalex_type}) == expected
+    assert openalex.resource_type({"type": openalex_type}) == expected
 
 
 def test_openalex_resource_type_conference_paper():
     """会議録に収録された論文は会議発表論文とする"""
     work = {"type": "article", "primary_location": {"source": {"type": "conference"}}}
-    assert importer.openalex_resource_type(work) == "conference paper"
+    assert openalex.resource_type(work) == "conference paper"
     # 雑誌の論文は学術雑誌論文のまま
     work["primary_location"]["source"]["type"] = "journal"
-    assert importer.openalex_resource_type(work) == "journal article"
+    assert openalex.resource_type(work) == "journal article"
 
 
 @pytest.mark.parametrize("openalex_type", ["unknown-type", None])
 def test_openalex_resource_type_unknown(openalex_type, caplog):
     """対応する資源タイプがないタイプは other とし、警告を記録する"""
     work = {"type": openalex_type, "doi": "https://doi.org/10.5555/z"}
-    assert importer.openalex_resource_type(work) == "other"
+    assert openalex.resource_type(work) == "other"
     assert "https://doi.org/10.5555/zのタイプ" in caplog.text
 
 
 def test_openalex_resource_types_are_valid():
     """変換後の資源タイプは、すべてスキーマとJPCOARスキーマのXMLで使用できる"""
     for resource_type in [
-        *importer.OPENALEX_RESOURCE_TYPES.values(),
+        *openalex.RESOURCE_TYPES.values(),
         "conference paper",
     ]:
         assert resource_type in SCHEMA_RESOURCE_TYPES
