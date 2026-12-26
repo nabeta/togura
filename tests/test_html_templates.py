@@ -201,6 +201,98 @@ def test_show_escapes_metadata(env):
     assert 'https://example.jp/?a=1&b="2"' in hrefs
 
 
+def entry_with_url(url):
+    """リンクになるすべての項目に url を入力したメタデータ"""
+    return minimal_entry(
+        identifier=[url],
+        creator=[
+            {
+                "creator_name": [{"lang": "ja", "name": "著者"}],
+                "name_identifier": [{"identifier_scheme": "ORCID", "identifier": url}],
+            }
+        ],
+        file=[{"uri": url}],
+        relation=[
+            {"relation_type": "isPartOf", "related_identifier": {"identifier": url}}
+        ],
+        funding_reference=[
+            {
+                "award_number": {
+                    "award_number_type": "JGN",
+                    "award_number": "ABC-1",
+                    "award_uri": url,
+                }
+            }
+        ],
+        holding_agent={
+            "holding_agent_name": [{"lang": "ja", "holding_agent_name": "所蔵機関"}],
+            "holding_agent_name_identifier": {
+                "name_identifier_scheme": "ISIL",
+                "identifier": url,
+            },
+        },
+        catalog={
+            "identifier": [url],
+            "title": [{"lang": "ja", "title": "カタログ"}],
+            "license": [{"lang": "ja", "license": "ライセンス", "license_uri": url}],
+            "rights": [{"lang": "ja", "rights": "権利", "rights_uri": url}],
+            "file": {"uri": url},
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.jp/a?b=1&c=2",
+        "http://example.jp/",
+        "HTTPS://example.jp/",
+    ],
+)
+def test_show_links_http_urls(env, url):
+    doc = render_show(env, entry_with_url(url))
+    links = [a for a in doc.iter("a") if a.attrs["href"] == url]
+    # 識別子、ORCID、ファイル、関連情報、助成情報、所蔵機関と、カタログの識別子、ライセンス、権利情報、代表画像
+    assert len(links) == 10
+    assert all(a.attrs["rel"] == "nofollow" for a in links)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        " javascript:alert(1)",
+        "java\nscript:alert(1)",
+        "javascript:alert('https://example.jp/')",
+        "data:text/html,<script>alert(1)</script>",
+        "vbscript:msgbox(1)",
+        # リンク先のない相対パスのリンクになってしまうため、URLでない識別子もリンクにしない
+        "10.1234/example",
+        "0000-0002-1825-0097",
+    ],
+)
+def test_show_does_not_link_other_urls(env, url):
+    doc = render_show(env, entry_with_url(url))
+
+    def hrefs(doc):
+        """項目の見出し以外のリンク"""
+        return [
+            a.attrs["href"]
+            for a in doc.iter("a")
+            if not a.attrs["href"].startswith("https://schema.irdb.nii.ac.jp/")
+        ]
+
+    # ページの上下にあるリンクなど、メタデータの値に関係のないリンクだけが出力される
+    assert hrefs(doc) == hrefs(render_show(env, minimal_entry(identifier=[])))
+    # 値は文字として表示される
+    text = " ".join(url.split())
+    assert [dd.text() for dd in field_values(doc, "識別子")] == [text, text]
+    assert [dd.text() for dd in field_values(doc, "URI")] == [text]
+    assert [dd.text() for dd in field_values(doc, "ライセンス")] == ["ライセンス"]
+    assert "ABC-1" in doc.text()
+
+
 def test_index_escapes_metadata(env):
     entry = minimal_entry(title=[{"lang": "en", "title": "<i>斜体</i>"}])
     source = env.get_template("index_page.j2").render(

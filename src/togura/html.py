@@ -52,6 +52,8 @@ def create_environment(templates: Path) -> Environment:
     )
     env = Environment(loader=loader, autoescape=True)
     env.filters["filename"] = filename
+    # javascript: などのURLをリンクにしないための判定
+    env.tests["http_url"] = signposting.is_http_url
     # 最終更新日として表示する日時
     # Jinja2はenv.globalsの型を既定の値から推論するため、任意の値を入れられるようにする
     env_globals = cast(dict[str, Any], env.globals)

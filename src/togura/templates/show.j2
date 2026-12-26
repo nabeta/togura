@@ -31,7 +31,7 @@
           {% call m.row("ファイル形式") %}{{ file.mime_type }}{% endcall %}
         {% endif %}
         {% if file.uri %}
-          {% call m.row("URI") %}<a href="{{ file.uri }}">{{ file.uri }}</a>{% endcall %}
+          {% call m.row("URI") %}{{ m.link(file.uri) }}{% endcall %}
         {% endif %}
         {% if file.extent %}
           {% call m.row("大きさ") %}{{ file.extent|join(" ") }}{% endcall %}
