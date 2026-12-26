@@ -253,7 +253,7 @@ def test_migrate_continues_after_failed_download(tmp_path, monkeypatch, get):
     ]
 
 
-def test_migrate_command_reports_problems(monkeypatch):
+def test_migrate_command_reports_problems(monkeypatch, caplog):
     problems = [
         migrate.DownloadProblem(
             "https://repo.example.jp/files/1/broken.pdf",
@@ -280,14 +280,14 @@ def test_migrate_command_reports_problems(monkeypatch):
         ],
     )
     assert result.exit_code == 1
-    assert "1件のファイルは、アクセスが制限されているなどの理由" in result.output
-    assert "restricted.pdf（HTTPのステータスコードが 403 です）" in result.output
+    assert "1件のファイルは、アクセスが制限されているなどの理由" in caplog.text
+    assert "restricted.pdf（HTTPのステータスコードが 403 です）" in caplog.text
     assert "1件のファイルを正しくダウンロードできませんでした" in result.output
     assert "broken.pdf（受信中に失敗しました）" in result.output
     assert "移行処理が完了しました" not in result.output
 
 
-def test_migrate_command_only_skipped_files(monkeypatch):
+def test_migrate_command_only_skipped_files(monkeypatch, caplog):
     """ステータスコードが200以外でスキップしたファイルのみの場合は、警告を表示して正常に終了する"""
     problems = [
         migrate.DownloadProblem(
@@ -309,7 +309,7 @@ def test_migrate_command_only_skipped_files(monkeypatch):
         ],
     )
     assert result.exit_code == 0, result.output
-    assert "restricted.pdf" in result.output
+    assert "restricted.pdf" in caplog.text
     assert "移行処理が完了しました" in result.output
 
 
