@@ -316,6 +316,27 @@ def check_entry_ids(paths: list[Path]) -> None:
             raise typer.Exit(code=1)
 
 
+def check_symlinks(paths: list[Path]) -> None:
+    """資料のフォルダの中にシンボリックリンクがあれば、すべてのリンクを表示して終了する
+
+    リンク先のファイルが資料のフォルダの外にあっても、公開用のフォルダにコピーされてしまうため、
+    出力を始める前に確認する。名前が . で始まる隠しファイルは、コピーされないため対象外とする
+    """
+    links = [
+        file
+        for path in paths
+        for file in sorted(path.iterdir())
+        if file.is_symlink() and not file.name.startswith(".")
+    ]
+    if links:
+        exit_with_error(
+            "資料のフォルダにシンボリックリンクがあります。リンク先のファイルが意図せず公開されることを防ぐため、"
+            "シンボリックリンクは使用できません。リンクを削除し、公開するファイルの場合はファイル自体をコピーして、"
+            "再度 generate コマンドを実行してください。\n"
+            + "\n".join(f"{link} → {link.readlink()}" for link in links)
+        )
+
+
 def check_collections(collections: list[Path]) -> None:
     """コレクションのフォルダの名前と collection.yml を確認し、正しくなければエラーを表示して終了する"""
     for path in collections:
@@ -632,6 +653,7 @@ def generate(
     check_work_files(paths, data_dir)
     check_entry_ids(paths)
     check_collections(collections)
+    check_symlinks(paths)
     warn_leading_zero_dirs(paths)
     with ProgressDisplay() as progress:
         entries = load_entries(paths, progress)
