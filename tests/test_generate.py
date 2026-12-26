@@ -523,6 +523,50 @@ def test_generate_without_work_dir(project):
     assert f"エラー: フォルダ {project / 'work'} がありません。" in result.output
 
 
+def test_generate_symlinks(project):
+    """資料のフォルダにシンボリックリンクがあれば、出力の前にすべてのリンクを表示して終了する"""
+    secret = project / "secret.txt"
+    secret.write_text("非公開", encoding="utf-8")
+    first = add_work(project, "1_bulletin")
+    (first / "paper.txt").symlink_to(secret)
+    # フォルダ、リンク先のないリンク、相対パスのリンクも対象とする
+    (first / "folder").symlink_to(project, target_is_directory=True)
+    (first / "broken.txt").symlink_to("missing.txt")
+    collection_dir = project / "work" / "_kiyo"
+    collection_dir.mkdir()
+    second = add_work(project, "_kiyo/2_bulletin")
+    (second / "jpcoar20.yaml").unlink()
+    (second / "jpcoar20.yaml").symlink_to("../../1_bulletin/jpcoar20.yaml")
+
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "資料のフォルダにシンボリックリンクがあります" in result.output
+    for link, target in [
+        (first / "paper.txt", secret),
+        (first / "folder", project),
+        (first / "broken.txt", "missing.txt"),
+        (second / "jpcoar20.yaml", "../../1_bulletin/jpcoar20.yaml"),
+    ]:
+        assert f"{link} → {target}" in result.output
+    assert not (project / "public" / "1").exists()
+    assert not (project / "public" / "2").exists()
+    assert list((project / "checksums").iterdir()) == []
+
+
+def test_generate_allows_hidden_symlink_and_linked_folder(project, tmp_path):
+    """コピーされない隠しファイルのリンクと、資料のフォルダ自体のリンクはエラーにしない"""
+    work = add_work(project, "1_bulletin")
+    # Emacsが編集中に作成するロックファイル
+    (work / ".#jpcoar20.yaml").symlink_to("user@host.1234")
+    shutil.move(work, tmp_path / "storage")
+    work.symlink_to(tmp_path / "storage", target_is_directory=True)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert (project / "public" / "1" / "jpcoar20.xml").is_file()
+    assert not (project / "public" / "1" / "data" / ".#jpcoar20.yaml").is_symlink()
+
+
 def test_generate_without_yaml(project):
     """jpcoar20.yaml のない資料のフォルダがあれば、出力の前にエラーにする"""
     add_work(project, "1_bulletin")
