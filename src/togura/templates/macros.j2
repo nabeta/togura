@@ -59,8 +59,10 @@
 {% endmacro %}
 
 {# 外部へのリンク。textを省略した場合はURLを表示する #}
+{# クリックするとスクリプトが実行される javascript: などのURLがあるため、http:// と https:// 以外はリンクにしない #}
 {% macro link(url, text=none) -%}
-  <a href="{{ url }}" rel="nofollow">{{ text if text is not none else url }}</a>
+  {% set label = text if text is not none else url %}
+  {%- if url is http_url %}<a href="{{ url }}" rel="nofollow">{{ label }}</a>{% else %}{{ label }}{% endif %}
 {%- endmacro %}
 
 {# URLがあればリンク、なければテキストのみを表示する #}

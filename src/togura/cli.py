@@ -3,6 +3,7 @@ import shutil
 import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from enum import Enum
 from importlib import metadata
@@ -39,6 +40,11 @@ app = typer.Typer()
 basicConfig()
 logger = getLogger(__name__)
 logger.setLevel(INFO)
+
+# XML 1.0で使用できない文字（タブと改行を除く制御文字など） https://www.w3.org/TR/xml/#charsets
+XML_INVALID_CHARACTER = re.compile(
+    r"[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]"
+)
 
 work_file_app = typer.Typer(help="資料の情報のファイルを作成します")
 app.add_typer(work_file_app, name="work-file")
@@ -400,7 +406,8 @@ def load_entries(
 ) -> list[tuple[Path, dict]]:
     """資料のフォルダの jpcoar20.yaml をすべて読み込む
 
-    ファイルがない、YAMLの書式が正しくない、内容が空、タイトルがない場合は、エラーを表示して終了する
+    ファイルがない、YAMLの書式が正しくない、内容が空、タイトルがない、使用できない文字が
+    含まれている場合は、エラーを表示して終了する
     """
     yaml = YAML()
     entries = []
@@ -415,6 +422,7 @@ def load_entries(
         # 資料が多い場合にメモリを使いすぎないよう、変換した値のみを保持する
         entries.append((path, to_plain(entry)))
     check_titles(entries)
+    check_characters(entries)
     return entries
 
 
@@ -445,6 +453,58 @@ def check_titles(entries: list[tuple[Path, dict]]) -> None:
             "以下のメタデータにタイトル（title）がないか、書式が正しくありません。"
             "タイトルを入力して、再度 generate コマンドを実行してください。\n"
             + "\n".join(yaml_paths)
+        )
+
+
+def code_point(character: str) -> str:
+    """文字のコードポイントの表記（U+0001 など）"""
+    return f"U+{ord(character):04X}"
+
+
+def escape_invalid_characters(text: str) -> str:
+    """XMLで使用できない文字を、ターミナルに表示できるコードポイントの表記に置き換える"""
+    return XML_INVALID_CHARACTER.sub(lambda match: f"<{code_point(match[0])}>", text)
+
+
+def find_invalid_characters(value, location: str = "") -> Iterator[tuple[str, str]]:
+    """メタデータの値と項目名から、XMLで使用できない文字を探し、項目の場所と文字の組を順に返す
+
+    場所は title[0].title のような表記とする。1つの値に複数ある場合は、最初の文字のみを返す
+    """
+    if isinstance(value, str):
+        if match := XML_INVALID_CHARACTER.search(value):
+            yield location, match[0]
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            name = escape_invalid_characters(str(key))
+            item_location = f"{location}.{name}" if location else name
+            yield from find_invalid_characters(key, item_location)
+            yield from find_invalid_characters(item, item_location)
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from find_invalid_characters(item, f"{location}[{index}]")
+
+
+def check_characters(entries: list[tuple[Path, dict]]) -> None:
+    """XMLで使用できない文字がメタデータかファイル名にあれば、すべての場所を表示して終了する
+
+    そのまま出力すると、読み込めないXMLファイルが作成されるため、出力を始める前に確認する
+    """
+    problems = []
+    for path, entry in entries:
+        for location, character in find_invalid_characters(entry):
+            problems.append(
+                f"{path / 'jpcoar20.yaml'}: {location} ({code_point(character)})"
+            )
+        # ファイル名もJPCOARスキーマのXMLに出力される
+        for file in sorted(path.iterdir()):
+            if match := XML_INVALID_CHARACTER.search(file.name):
+                problems.append(f"{file}: ファイル名 ({code_point(match[0])})")
+    if problems:
+        exit_with_error(
+            "以下のメタデータの項目またはファイル名に、使用できない文字（制御文字など）が"
+            "含まれています。文字を削除して、再度 generate コマンドを実行してください。\n"
+            + "\n".join(escape_invalid_characters(problem) for problem in problems)
         )
 
 

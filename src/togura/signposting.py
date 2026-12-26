@@ -81,7 +81,7 @@ CC_LICENSE_PATTERN = re.compile(
 
 
 def is_http_url(value) -> bool:
-    return str(value or "").strip().startswith(("http://", "https://"))
+    return str(value or "").strip().lower().startswith(("http://", "https://"))
 
 
 def persistent_url(entry, landing_page: str) -> str:

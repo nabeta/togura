@@ -3,6 +3,7 @@ import hashlib
 import logging
 import os
 import shutil
+import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
@@ -315,6 +316,62 @@ def test_generate_invalid_title(project, title_yaml):
     assert str(yaml_path) in result.output
     assert not (project / "public" / "1").exists()
     assert list((project / "checksums").iterdir()) == []
+
+
+def test_generate_control_characters(project):
+    """制御文字がある場合は、ファイルを出力する前に、すべての場所を表示して終了する"""
+    title = set_title(
+        add_work(project, "1_bulletin"),
+        'title: [{title: タイトル, lang: ja}, {title: "a\\x01b", lang: en}]',
+    )
+    nested = set_title(
+        add_work(project, "2_bulletin"),
+        "title: [{title: タイトル, lang: ja}]\n"
+        'creator: [{creator_name: [{name: "\\e[31m著者", lang: ja}]}]\n'
+        '"key\\x02": 値',
+    )
+    file = add_work(project, "3_bulletin") / "a\x03.txt"
+    try:
+        file.write_text("本文", encoding="utf-8")
+    except OSError:
+        pytest.skip("ファイル名に制御文字を使用できない環境")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "使用できない文字（制御文字など）が含まれています" in result.output
+    assert f"{title}: title[1].title (U+0001)" in result.output
+    assert f"{nested}: creator[0].creator_name[0].name (U+001B)" in result.output
+    assert f"{nested}: key<U+0002> (U+0002)" in result.output
+    assert "a<U+0003>.txt: ファイル名 (U+0003)" in result.output
+    # 制御文字をそのままターミナルに出力しない
+    assert not any(character in result.output for character in "\x01\x02\x03")
+    assert "\x1b[31m著者" not in result.output
+    assert not any((project / "public" / id).exists() for id in ["1", "2", "3"])
+    assert list((project / "checksums").iterdir()) == []
+
+
+@pytest.mark.parametrize("character", ["\\0", "\\x0b", "\\ud800", "\\uffff"])
+def test_generate_invalid_xml_characters(project, character):
+    set_title(
+        add_work(project, "1_bulletin"),
+        f'title: [{{title: "a{character}b", lang: ja}}]',
+    )
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert "title[0].title (U+" in result.output
+
+
+def test_generate_allowed_characters(project):
+    """タブ、改行、絵文字などはエラーにしない"""
+    title = "タブ\t改行\n絵文字😀𠮷 é"
+    set_title(
+        add_work(project, "1_bulletin"),
+        'title: [{title: "タブ\\t改行\\n絵文字😀𠮷 é", lang: ja}]',
+    )
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    root = ET.parse(project / "public" / "1" / "jpcoar20.xml").getroot()
+    assert title in [element.text for element in root.iter()]
 
 
 @pytest.mark.parametrize("encoding", ["cp932", "euc_jp", "utf-16"])
