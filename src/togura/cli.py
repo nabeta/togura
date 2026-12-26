@@ -26,6 +26,7 @@ from togura import (
     importer,
     jalc,
     jpcoar,
+    openalex,
     resourcesync,
     ro_crate,
     sitemap,
@@ -1257,7 +1258,7 @@ def generate_work_id_from_author_id(
             )
     try:
         importer.generate_work_id_from_author_id(author_id_file, work_id_file)
-    except (importer.AuthorIdFileError, importer.OpenAlexError) as e:
+    except (importer.AuthorIdFileError, openalex.OpenAlexError) as e:
         typer.echo(f"エラー: {e}", err=True)
         raise typer.Exit(code=1) from e
     typer.echo(f"{work_id_file} を作成しました。")

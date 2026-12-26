@@ -9,8 +9,9 @@ from pyalex.api import QueryError
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
-from togura import importer
+from togura import importer, openalex, researchmap
 from togura.cli import app
+from togura.webapi import REQUEST_TIMEOUT, normalize_doi_url
 
 runner = CliRunner()
 
@@ -23,10 +24,11 @@ def http_error(status_code):
 
 
 class FakeResponse:
-    def __init__(self, data=None, status_code=200, text=None):
+    def __init__(self, data=None, status_code=200, text=None, headers=None):
         self.data = data
         self.status_code = status_code
         self.text = text
+        self.headers = headers or {}
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -42,7 +44,7 @@ def fake_get(responses):
     """URLに対応するレスポンスを返す requests.get の代わり"""
     calls = []
 
-    def get(url, params=None, timeout=None):
+    def get(url, params=None, headers=None, timeout=None):
         calls.append((url, timeout))
         get.params.append(params)
         return responses[url]
@@ -83,7 +85,7 @@ class FakeWorks:
 @pytest.fixture
 def fake_works(monkeypatch):
     FakeWorks.pages, FakeWorks.works, FakeWorks.filters = [], {}, []
-    monkeypatch.setattr(importer, "Works", FakeWorks)
+    monkeypatch.setattr(openalex, "Works", FakeWorks)
     return FakeWorks
 
 
@@ -97,7 +99,7 @@ def fake_works(monkeypatch):
     ],
 )
 def test_normalize_doi_url(doi, expected):
-    assert importer.normalize_doi_url(doi) == expected
+    assert normalize_doi_url(doi) == expected
 
 
 def test_orcid_works_all_pages(fake_works):
@@ -106,7 +108,7 @@ def test_orcid_works_all_pages(fake_works):
         [{"doi": "https://doi.org/10.5555/1"}, {"doi": None}],
         [{"doi": "https://doi.org/10.5555/2"}],
     ]
-    assert importer.orcid_works("https://orcid.org/0000-0002-9986-7223") == [
+    assert openalex.orcid_works("https://orcid.org/0000-0002-9986-7223") == [
         "https://doi.org/10.5555/1",
         "https://doi.org/10.5555/2",
     ]
@@ -135,15 +137,13 @@ def test_researchmap_works(monkeypatch):
             )
         }
     )
-    monkeypatch.setattr(importer.requests, "get", get)
-    assert importer.researchmap_works("https://researchmap.jp/tanabe") == [
+    monkeypatch.setattr(requests, "get", get)
+    assert researchmap.researchmap_works("https://researchmap.jp/tanabe") == [
         "https://doi.org/10.5555/abc",
         "https://ci.nii.ac.jp/naid/110000001",
     ]
     # タイムアウトを指定する
-    assert get.calls == [
-        ("https://api.researchmap.jp/tanabe", importer.REQUEST_TIMEOUT)
-    ]
+    assert get.calls == [("https://api.researchmap.jp/tanabe", REQUEST_TIMEOUT)]
 
 
 @pytest.mark.parametrize(
@@ -153,22 +153,22 @@ def test_researchmap_works(monkeypatch):
 def test_researchmap_works_error(monkeypatch, response):
     """業績を取得できなければ、空の一覧を返す"""
     monkeypatch.setattr(
-        importer.requests,
+        requests,
         "get",
         fake_get({"https://api.researchmap.jp/missing": response}),
     )
-    assert importer.researchmap_works("https://researchmap.jp/missing") == []
+    assert researchmap.researchmap_works("https://researchmap.jp/missing") == []
 
 
 def test_works_from_author_id(monkeypatch):
     """重複を除いて並べ替え、ORCID・researchmap以外のURLは対象外とする"""
     monkeypatch.setattr(
-        importer,
+        openalex,
         "orcid_works",
         lambda url: ["https://doi.org/10.5555/b", "https://doi.org/10.5555/a"],
     )
     monkeypatch.setattr(
-        importer,
+        researchmap,
         "researchmap_works",
         lambda url: [
             "https://doi.org/10.5555/a",
@@ -237,10 +237,10 @@ def test_fetch_cinii_work(monkeypatch):
             )
         }
     )
-    monkeypatch.setattr(importer.requests, "get", get)
+    monkeypatch.setattr(requests, "get", get)
     row = importer.fetch_work(url)
     assert (row["url"], row["publication_year"], row["title"]) == (url, 2013, "論文C")
-    assert get.calls == [(f"{url}.json", importer.REQUEST_TIMEOUT)]
+    assert get.calls == [(f"{url}.json", REQUEST_TIMEOUT)]
 
 
 @pytest.mark.parametrize(
@@ -254,10 +254,21 @@ def test_fetch_cinii_work(monkeypatch):
 def test_fetch_cinii_work_partial(monkeypatch, response):
     """出版日がない場合や取得できない場合も、URLを記入した行を返す"""
     url = "https://ci.nii.ac.jp/naid/110000002"
-    monkeypatch.setattr(importer.requests, "get", fake_get({f"{url}.json": response}))
+    monkeypatch.setattr(requests, "get", fake_get({f"{url}.json": response}))
     row = importer.fetch_work(url)
     assert row["url"] == url
     assert row["publication_year"] is None
+
+
+def test_fetch_cinii_work_blocked(monkeypatch, caplog):
+    """CiNii Researchがアクセスを制限している場合は、そのことを表示してURLのみを記入する"""
+    url = "https://ci.nii.ac.jp/naid/110000002"
+    response = FakeResponse(
+        status_code=202, headers={"x-amzn-waf-action": "challenge"}, text=""
+    )
+    monkeypatch.setattr(requests, "get", fake_get({f"{url}.json": response}))
+    assert importer.fetch_work(url) == importer.work_row(url)
+    assert "CiNii Researchがアクセスを制限しているため" in caplog.text
 
 
 # --- コマンド ---
@@ -415,7 +426,7 @@ def test_create_by_author_id_openalex_error(project, monkeypatch, error, message
         def paginate(self, **kwargs):
             raise error
 
-    monkeypatch.setattr(importer, "Works", BrokenWorks)
+    monkeypatch.setattr(openalex, "Works", BrokenWorks)
     write_authors(project)
     result = create_by_author_id("authors.xlsx", "works.xlsx")
     assert result.exit_code == 1
@@ -439,7 +450,7 @@ def test_fetch_openalex_work_error(fake_works, caplog, error):
 def test_fetch_openalex_work_api_key_error(fake_works):
     url = "https://doi.org/10.5555/a"
     fake_works.works[url] = QueryError("Invalid API key")
-    with pytest.raises(importer.OpenAlexApiKeyError):
+    with pytest.raises(openalex.OpenAlexApiKeyError):
         importer.fetch_work(url)
 
 
@@ -452,7 +463,7 @@ def test_fetch_cinii_work_api_key(tmp_path, monkeypatch):
     )
     url = "https://ci.nii.ac.jp/naid/110000001"
     get = fake_get({f"{url}.json": FakeResponse({"dc:title": [{"@value": "論文C"}]})})
-    monkeypatch.setattr(importer.requests, "get", get)
+    monkeypatch.setattr(requests, "get", get)
     importer.fetch_work(url)
     assert get.params == [{"appid": "secret-key"}]
 
@@ -462,6 +473,6 @@ def test_fetch_cinii_work_without_api_key(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     url = "https://ci.nii.ac.jp/naid/110000001"
     get = fake_get({f"{url}.json": FakeResponse({"dc:title": [{"@value": "論文C"}]})})
-    monkeypatch.setattr(importer.requests, "get", get)
+    monkeypatch.setattr(requests, "get", get)
     importer.fetch_work(url)
     assert get.params == [None]
