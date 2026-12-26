@@ -95,7 +95,7 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
     - MiradorのURL: IIIFビューア[Mirador](https://projectmirador.org/)のURLです。IIIFビューアの機能を使用する場合に指定します。機能を使用しない場合は、空欄でかまいません。
         - 入力例: `https://unpkg.com/mirador@4.3.0/dist/mirador.min.js`
 
-リポジトリの名称などを変更したい場合は、再度`togura setup`コマンドを実行してください。再度実行した場合、設定済みの値が初期値として表示されますので、変更しない項目は空欄のままでかまいません。
+リポジトリの名称やAPIキーなど、入力した設定を変更したい場合は、再度`togura setup`コマンドを実行してください。再度実行した場合、設定済みの値が初期値として表示されますので、変更しない項目は空欄のままでかまいません。
 - APIキーは画面に表示されませんが、空欄のままにすると設定済みの値がそのまま使われます。
 - 作成済みのフォルダやファイル（編集したテンプレートなど）は変更されません。削除したサンプル・テンプレートのファイルは作成し直されます。
 - `--skip-config`を指定すると、設定の項目を質問せず、フォルダとファイルのみを作成します。設定ファイル`config.yaml`は作成・変更されません。
@@ -567,6 +567,8 @@ togura verify --dir D:\togura-backup
 uv tool upgrade togura
 togura setup --update-templates
 ```
+
+Toguraで使用するAPIキー（CiNii ResearchやOpenAlex）やMiradorのURLの更新を行うには、`togura setup`コマンドを再度実行してください。
 
 #### `uv venv`でインストールしたToguraからの移行
 
