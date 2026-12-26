@@ -32,7 +32,7 @@
     <h2>コレクション</h2>
     <ul>
       {% for collection in collections %}
-        <li><a href="{{ collection|urlencode }}/index.html">{{ collection }}</a></li>
+        <li><a href="{{ collection.name|urlencode }}/index.html">{{ collection.title }}</a></li>
       {% endfor %}
     </ul>
   {% endif %}

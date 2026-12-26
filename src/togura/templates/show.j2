@@ -374,7 +374,7 @@
     <a href="../index.html">トップページ</a>
     {# コレクションの資料の場合は、コレクションの一覧ページへのリンク #}
     {% if collection_path %}
-      <a href="../{{ collection_path|urlencode }}/index.html">{{ collection_name }}</a>
+      <a href="../{{ collection_path|urlencode }}/index.html">{{ collection_title }}</a>
     {% endif %}
   </div>
 

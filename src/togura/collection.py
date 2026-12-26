@@ -33,6 +33,10 @@ class CollectionInfo:
     titles: dict[str, str]
     descriptions: dict[str, str]
 
+    def display_title(self, path: str) -> str:
+        """最初の言語のタイトル。タイトルがなければ、コレクションの公開用のパス path のフォルダ名"""
+        return next(iter(self.titles.values()), Path(path).name)
+
 
 def is_collection(path: Path) -> bool:
     """名前が _ で始まるフォルダ（コレクション）か"""

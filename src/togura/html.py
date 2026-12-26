@@ -128,7 +128,7 @@ def collection_page_filename(number: int) -> str:
 def write_collection_pages(
     env: Environment,
     output_dir: Path,
-    collection_dirs: dict[str, Path],
+    collections: dict[str, collection.CollectionInfo],
     collection_entries: dict[str, list],
     site_name: str,
     per_page: int,
@@ -137,12 +137,9 @@ def write_collection_pages(
 
     コレクションのタイトルと説明、直下のコレクションへのリンク、直下の資料の一覧を表示する。
     資料は per_page 件ずつのページに分け、資料がなくても1ページ目は出力する。
-    collection_dirs は、コレクションのパスごとの、work フォルダのコレクションのフォルダ。
-    collection_entries は、コレクションのパスごとの、直下の資料の一覧
+    collections は、コレクションのパスごとの、タイトルと説明。collection_entries は、コレクションのパスごとの、直下の資料の一覧
     """
-    collection_paths = list(collection_dirs)
-    for path, source_dir in collection_dirs.items():
-        info = collection.load_info(source_dir)
+    for path, info in collections.items():
         parent = collection.parent_path(path)
         collection_dir = output_dir / path
         collection_dir.mkdir(parents=True, exist_ok=True)
@@ -161,11 +158,11 @@ def write_collection_pages(
                     descriptions=list(info.descriptions.items()),
                     # 最上位のコレクションでは、collections/index.html へのリンクにする
                     parent_name=(
-                        Path(parent).name
+                        collections[parent].display_title(parent)
                         if parent != collection.COLLECTIONS_DIR
                         else "コレクションの一覧"
                     ),
-                    collections=child_collections(collection_paths, path),
+                    collections=child_collections(collections, path),
                     entries=page.entries,
                     total_entries=len(entries),
                     page=page.number,
@@ -182,7 +179,10 @@ def write_collection_pages(
 
 
 def write_collections_index(
-    env: Environment, output_dir: Path, collection_paths: list[str], site_name: str
+    env: Environment,
+    output_dir: Path,
+    collections: dict[str, collection.CollectionInfo],
+    site_name: str,
 ) -> None:
     """最上位のコレクションの一覧ページ（collections/index.html）を出力する
 
@@ -190,24 +190,26 @@ def write_collections_index(
     削除したコレクションへのリンクが残らないように出力し直す
     """
     collections_dir = output_dir / collection.COLLECTIONS_DIR
-    if not collection_paths and not collections_dir.is_dir():
+    if not collections and not collections_dir.is_dir():
         return
     collections_dir.mkdir(parents=True, exist_ok=True)
     write_html(
         collections_dir / "index.html",
         env.get_template("collections.j2").render(
-            collections=child_collections(collection_paths, collection.COLLECTIONS_DIR),
+            collections=child_collections(collections, collection.COLLECTIONS_DIR),
             root=root_path(collection.COLLECTIONS_DIR),
             site_name=site_name,
         ),
     )
 
 
-def child_collections(collection_paths: list[str], parent: str) -> list[str]:
-    """parent のフォルダの直下のコレクションの名前"""
+def child_collections(
+    collections: dict[str, collection.CollectionInfo], parent: str
+) -> list[dict[str, str]]:
+    """parent のフォルダの直下のコレクションの、フォルダ名（name）と表示するタイトル（title）"""
     return [
-        Path(path).name
-        for path in collection_paths
+        {"name": Path(path).name, "title": info.display_title(path)}
+        for path, info in collections.items()
         if collection.parent_path(path) == parent
     ]
 
@@ -233,6 +235,12 @@ def generate(
     templates = template_dir()
     env = create_environment(templates)
     yaml = YAML()
+
+    # コレクションのパスと、そのタイトル・説明
+    collections = {
+        path: collection.load_info(directory)
+        for path, directory in collection.collection_dirs(data_dir).items()
+    }
 
     # 詳細画面を出力する。一覧は新しい順（登録番号の降順）とする
     entries = []
@@ -281,7 +289,11 @@ def generate(
                 signposting_links=signposting.links(entry, files, base_url),
                 base_url=base_url,
                 collection_path=collection_path,
-                collection_name=Path(collection_path).name,
+                collection_title=(
+                    collections[collection_path].display_title(collection_path)
+                    if collection_path
+                    else ""
+                ),
                 site_name=conf.site_name,
                 mirador_url=conf.mirador_url,
                 iiif_manifest=iiif_manifest,
@@ -289,11 +301,9 @@ def generate(
         )
 
     # コレクションごとの一覧ページを出力する
-    collection_dirs = collection.collection_dirs(data_dir)
-    collection_paths = list(collection_dirs)
-    write_collections_index(env, output_dir, collection_paths, conf.site_name)
+    write_collections_index(env, output_dir, collections, conf.site_name)
     write_collection_pages(
-        env, output_dir, collection_dirs, collection_entries, conf.site_name, per_page
+        env, output_dir, collections, collection_entries, conf.site_name, per_page
     )
 
     # 一覧ページ（index1.html など）を出力する
@@ -317,7 +327,7 @@ def generate(
         env.get_template("index.j2").render(
             entries=entries[:RECENT_ENTRIES],
             total_pages=len(pages),
-            collections=child_collections(collection_paths, collection.COLLECTIONS_DIR),
+            collections=child_collections(collections, collection.COLLECTIONS_DIR),
             site_name=conf.site_name,
         ),
     )

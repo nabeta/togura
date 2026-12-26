@@ -454,6 +454,30 @@ def test_collection_title_and_description(project):
     assert list((project / "public").rglob("collection.yml")) == []
 
 
+def test_collection_title_in_links(project):
+    """コレクションへのリンクには最初の言語のタイトルを表示し、URLにはフォルダ名を使用する"""
+    write_collection_file(
+        project / "work/_kiyo", "title:\n  ja: 紀要 <A&B>\n  en: Bulletin\n"
+    )
+    write_collection_file(project / "work/_kiyo/_vol1", "title:\n  ja: 第1巻\n")
+    result = generate()
+    assert result.exit_code == 0, result.output
+
+    public = project / "public"
+    assert page_links(public / "index.html")["collections/kiyo/index.html"] == (
+        "紀要 <A&B>"
+    )
+    collections = page_links(public / "collections/index.html")
+    assert collections["kiyo/index.html"] == "紀要 <A&B>"
+    kiyo = page_links(public / "collections/kiyo/index.html")
+    assert kiyo["vol1/index.html"] == "第1巻"
+    assert kiyo["../index.html"] == "コレクションの一覧"
+    vol1 = page_links(public / "collections/kiyo/vol1/index.html")
+    assert vol1["../index.html"] == "紀要 <A&B>"
+    show = page_links(public / "3/ro-crate-preview.html")
+    assert show["../collections/kiyo/vol1/index.html"] == "第1巻"
+
+
 @pytest.mark.parametrize(
     ("text", "titles", "descriptions"),
     [
