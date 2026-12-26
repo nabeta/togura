@@ -29,6 +29,7 @@ from togura import (
     verify,
 )
 from togura.config import Config, write_config
+from togura.progress import ProgressDisplay
 
 __version__ = metadata.version("togura")
 app = typer.Typer()
@@ -329,14 +330,16 @@ def exit_with_error(message: str, path: Path | None = None) -> NoReturn:
     raise typer.Exit(code=1)
 
 
-def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
+def load_entries(
+    paths: list[Path], progress: ProgressDisplay
+) -> list[tuple[Path, dict]]:
     """資料のフォルダの jpcoar20.yaml をすべて読み込む
 
     ファイルがない、YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する
     """
     yaml = YAML()
     entries = []
-    for path in paths:
+    for path in progress.track(paths, "メタデータの読み込み", lambda path: path.name):
         yaml_path = path / "jpcoar20.yaml"
         if not yaml_path.is_file():
             exit_with_error(
@@ -356,7 +359,10 @@ def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
 
 
 def check_checksums(
-    entries: list[tuple[Path, dict]], checksums_dir: Path, accepted_ids: list[str]
+    entries: list[tuple[Path, dict]],
+    checksums_dir: Path,
+    accepted_ids: list[str],
+    progress: ProgressDisplay,
 ) -> dict[str, dict[str, fixity.FileRecord]]:
     """資料のファイルを記録したチェックサムと比べ、問題がなければ記録を更新する
 
@@ -377,7 +383,10 @@ def check_checksums(
             )
 
     checks = [
-        fixity.check_entry(path, entry["id"], checksums_dir) for path, entry in entries
+        fixity.check_entry(path, entry["id"], checksums_dir)
+        for path, entry in progress.track(
+            entries, "チェックサムの確認", lambda item: item[0].name
+        )
     ]
     problems = [
         check
@@ -526,39 +535,55 @@ def generate(
     check_work_files(paths)
     check_entry_ids(paths)
     warn_leading_zero_dirs(paths)
-    entries = load_entries(paths)
-    # 資料のファイルが破損・変更・削除されていないか確認する
-    try:
-        file_records = check_checksums(entries, checksums_dir, accept_changes or [])
-    except ValueError as e:
-        exit_with_error(str(e))
+    with ProgressDisplay() as progress:
+        entries = load_entries(paths, progress)
+        # 資料のファイルが破損・変更・削除されていないか確認する
+        try:
+            file_records = check_checksums(
+                entries, checksums_dir, accept_changes or [], progress
+            )
+        except ValueError as e:
+            exit_with_error(str(e))
 
-    copy_errors = []
-    for path, entry in entries:
-        generate_entry_files(path, entry, output_dir, config, file_records[entry["id"]])
-        # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
-        copy_errors += verify.check_entry_output(output_dir, entry["id"])
-    if copy_errors:
-        for message in copy_errors:
-            typer.echo(f"エラー: {message}", err=True)
-        exit_with_error(
-            "公開用のフォルダへのファイルのコピーに失敗しました。"
-            "ディスクの空き容量などを確認して、再度 generate コマンドを実行してください。"
-            "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
+        copy_errors = []
+        for path, entry in progress.track(
+            entries, "メタデータとファイルの出力", lambda item: item[0].name
+        ):
+            generate_entry_files(
+                path, entry, output_dir, config, file_records[entry["id"]]
+            )
+            # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
+            copy_errors += verify.check_entry_output(output_dir, entry["id"])
+        if copy_errors:
+            for message in copy_errors:
+                typer.echo(f"エラー: {message}", err=True)
+            exit_with_error(
+                "公開用のフォルダへのファイルのコピーに失敗しました。"
+                "ディスクの空き容量などを確認して、再度 generate コマンドを実行してください。"
+                "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
+            )
+        warn_leftover_output(output_dir, entries)
+
+        html.generate(
+            data_dir,
+            output_dir,
+            base_url,
+            loaded_entries=dict(entries),
+            track=lambda paths: progress.track(
+                paths, "HTMLの出力", lambda path: path.name
+            ),
         )
-    warn_leftover_output(output_dir, entries)
-
-    html.generate(data_dir, output_dir, base_url, loaded_entries=dict(entries))
-    # 開始日は実行しているパソコンのタイムゾーンの0時とする
-    resourcesync.generate(
-        output_dir,
-        trash_dir,
-        base_url,
-        data_dir=data_dir,
-        date_from=date_from.astimezone() if date_from else None,
-    )
-    for message in sitemap.generate(data_dir, output_dir, base_url):
-        typer.echo(f"警告: {message}", err=True)
+        with progress.step("ResourceSync・サイトマップの出力"):
+            # 開始日は実行しているパソコンのタイムゾーンの0時とする
+            resourcesync.generate(
+                output_dir,
+                trash_dir,
+                base_url,
+                data_dir=data_dir,
+                date_from=date_from.astimezone() if date_from else None,
+            )
+            for message in sitemap.generate(data_dir, output_dir, base_url):
+                typer.echo(f"警告: {message}", err=True)
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
 

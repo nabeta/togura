@@ -107,7 +107,9 @@ def write_html(path: Path, html: str) -> None:
     logger.debug(path)
 
 
-def generate(data_dir, output_dir, base_url, per_page=100, loaded_entries=None):
+def generate(
+    data_dir, output_dir, base_url, per_page=100, loaded_entries=None, track=None
+):
     """HTMLを作成する
 
     資料ごとの詳細画面（<登録番号>/ro-crate-preview.html）、一覧ページ
@@ -115,6 +117,8 @@ def generate(data_dir, output_dir, base_url, per_page=100, loaded_entries=None):
 
     loaded_entries は、資料のフォルダのパスと読み込み済みのメタデータの辞書。含まれていない
     資料は、jpcoar20.yaml を読み込む
+
+    track は、資料のフォルダのパスの一覧を受け取り、進捗状況を表示しながら順に返す関数
     """
     data_dir = Path(data_dir)
     output_dir = Path(output_dir)
@@ -135,7 +139,7 @@ def generate(data_dir, output_dir, base_url, per_page=100, loaded_entries=None):
         key=entry_sort_key,
         reverse=True,
     )
-    for path in paths:
+    for path in track(paths) if track else paths:
         entry = (loaded_entries or {}).get(path)
         if entry is None:
             with open(path / "jpcoar20.yaml", encoding="utf-8") as file:
