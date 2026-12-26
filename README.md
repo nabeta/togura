@@ -178,7 +178,7 @@ VSCodeでのメタデータのチェック機能を動作させるには、`jpco
 注意: この機能は現在開発中です。
 
 著者の識別子（ORCIDやresearchmapのURL）を記入したExcelファイルをもとに、その著者の論文のDOIやCiNii ResearchのURLの一覧のExcelファイルを自動的に作成することができます。また、そのExcelファイルをもとに、Toguraのメタデータファイルを一括で作成することができます。  
-DOIのある論文については、[OpenAlexのWebAPI](https://docs.openalex.org/how-to-use-the-api/api-overview)を用いて、その論文のライセンスやオープンアクセスの状況（ゴールドオープンアクセス・グリーンオープンアクセスなど）の情報を自動的に取得し、Excelファイルに保存します。
+DOIのある論文については、[OpenAlexのWebAPI](https://help.openalex.org/api/)を用いて、その論文のライセンスやオープンアクセスの状況（ゴールドオープンアクセス・グリーンオープンアクセスなど）の情報を自動的に取得し、Excelファイルに保存します。
 
 実行する前に`togura setup`コマンドを用いて、OpenAlexのAPIキーを設定してください。OpenAlexのAPIキーは、OpenAlexのアカウントを作成後、[設定画面](https://openalex.org/settings/api)で確認できます。  
 次に、自機関に所属する研究者のORCIDやresearchmapのURLの一覧を、Excelで作成します。以下のように`url`列を作成し、その列にORCIDやresearchmapのURLを記述します。ここでは`authors.xlsx`という名前で一覧のExcelファイルを作成し、Toguraのフォルダに保存したものとします。
