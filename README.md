@@ -89,8 +89,8 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
     - 機関リポジトリのトップページのURL: 公開先のWebサーバのトップページのURLです。末尾のスラッシュの入力は不要です。
         - Webサーバによる公開を行わず、自分のパソコンだけで動作を試す場合には、入力は不要です。
     - メールアドレス: 機関リポジトリの連絡担当者のメールアドレスです。空欄でもかまいません。
-    - OpenAlexのAPIキー: [OpenAlex](https://openalex.org/)のWebAPIを用いてメタデータを検索する際に使用するAPIキーです。OpenAlexからのメタデータの取得を行わない場合は、空欄でかまいません。
-    - CiNii ResearchのAPIキー: [CiNii Research](https://cir.nii.ac.jp/)からメタデータを取得する際に使用するアプリケーションID（`appid`）です。CiNii Researchからのメタデータの取得を行わない場合は、空欄でかまいません。
+    - OpenAlexのAPIキー: [OpenAlex](https://openalex.org/)のWebAPIを用いてメタデータを検索する際に使用するAPIキーです。APIキーの取得方法は、[OpenAlexのWebサイト](https://help.openalex.org/api/authentication/)をごらんください。OpenAlexからのメタデータの取得を行わない場合は、空欄でかまいません。
+    - CiNii ResearchのAPIキー: [CiNii Research](https://cir.nii.ac.jp/)からメタデータを取得する際に使用するアプリケーションID（`appid`）です。APIキーの取得方法は、[CiNiiのWebサイト](https://support.nii.ac.jp/ja/cinii/api/developer)をごらんください。CiNii Researchからのメタデータの取得を行わない場合は、空欄でかまいません。
     - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/index.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
     - MiradorのURL: IIIFビューア[Mirador](https://projectmirador.org/)のURLです。IIIFビューアの機能を使用する場合に指定します。機能を使用しない場合は、空欄でかまいません。
         - 入力例: `https://unpkg.com/mirador@4.3.0/dist/mirador.min.js`
@@ -527,7 +527,7 @@ togura verify
 
 このコマンドは以下の内容を確認します。
 
-- `work`・`archive`・`trash`フォルダの資料のファイルを、`checksums`フォルダの記録（「[破損ファイルのチェック](#破損ファイルのチェック)」を参照）と比べます。
+- `work`・`archive`・`trash`フォルダの資料のファイルを、上記の`checksums`フォルダの記録と比べます。
 - `public`フォルダのファイルを、各資料の`ro-crate-metadata.json`に記録した大きさ・チェックサムと比べます。
 
 確認が終わると、以下のように結果が表示されます。エラーがある場合は、バックアップからファイルを復元してください。
