@@ -1,4 +1,3 @@
-import calendar
 import re
 import shutil
 import sys
@@ -18,6 +17,7 @@ from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
 from togura import (
+    embargo,
     fixity,
     html,
     iiif,
@@ -350,6 +350,19 @@ def to_plain(value):
     return value
 
 
+def load_entry(yaml: YAML, yaml_path: Path) -> dict:
+    """jpcoar20.yaml を読み込む。YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する"""
+    try:
+        with open(yaml_path, encoding="utf-8") as file:
+            entry = yaml.load(file)
+    except YAMLError as e:
+        typer.echo(e, err=True)
+        exit_with_error("メタデータのYAMLの書式が正しくありません。", yaml_path)
+    if not isinstance(entry, dict):
+        exit_with_error("メタデータが空、または正しくありません。", yaml_path)
+    return entry
+
+
 def load_entries(
     paths: list[Path], progress: ProgressDisplay
 ) -> list[tuple[Path, dict]]:
@@ -365,14 +378,7 @@ def load_entries(
             exit_with_error(
                 f"資料のフォルダ {path.name} に jpcoar20.yaml がありません。", path
             )
-        try:
-            with open(yaml_path, encoding="utf-8") as file:
-                entry = yaml.load(file)
-        except YAMLError as e:
-            typer.echo(e, err=True)
-            exit_with_error("メタデータのYAMLの書式が正しくありません。", yaml_path)
-        if not isinstance(entry, dict):
-            exit_with_error("メタデータが空、または正しくありません。", yaml_path)
+        entry = load_entry(yaml, yaml_path)
         entry["id"] = entry_id_of(path)
         # 資料が多い場合にメモリを使いすぎないよう、変換した値のみを保持する
         entries.append((path, to_plain(entry)))
@@ -736,49 +742,56 @@ def migrate(
     typer.echo("Toguraによるリポジトリの移行処理が完了しました。")
 
 
-def parse_w3cdtf(value) -> date | None:
-    """W3CDTF形式の日付を date に変換する。変換できなければ None を返す
+def find_expired_embargo(work_path: Path) -> list[tuple[Path, object]]:
+    """エンバーゴ期間が終了している資料の (メタデータのファイル, 利用可能日) の一覧を返す
 
-    年のみ（YYYY）、年月のみ（YYYY-MM）の場合は、その期間の最終日とする
+    日付として読み込めない利用可能日は、警告を表示して無視する
     """
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    text = str(value).strip()
-    try:
-        if re.fullmatch(r"[0-9]{4}", text):
-            return date(int(text), 12, 31)
-        if match := re.fullmatch(r"([0-9]{4})-([0-9]{2})", text):
-            year, month = int(match[1]), int(match[2])
-            return date(year, month, calendar.monthrange(year, month)[1])
-        # 時刻があれば日付の部分のみを使用する
-        return date.fromisoformat(text[:10])
-    except ValueError:
-        return None
-
-
-def embargo_end_date(entry, file: Path):
-    """利用可能日（date_type が Available の日付）のうち、最も遅いものを返す
-
-    (変換した日付, YAMLに記述された値) の組を返し、利用可能日がなければ None を返す。
-    変換できない日付は警告を表示して無視する
-    """
-    available_dates = []
-    for d in entry.get("date") or []:
-        if d.get("date_type") != "Available":
+    yaml = YAML()
+    today = date.today()
+    expired = []
+    for file in sorted(work_path.glob("*/jpcoar20.yaml")):
+        entry = load_entry(yaml, file)
+        if entry.get("access_rights") != embargo.EMBARGOED_ACCESS:
             continue
-        parsed = parse_w3cdtf(d.get("date"))
-        if parsed is None:
-            typer.echo(
-                f"警告: 利用可能日 {d.get('date')} を日付として読み込めませんでした。{file}",
-                err=True,
+        try:
+            values = embargo.available_dates(entry)
+        except embargo.DateFormatError as e:
+            exit_with_error(f"メタデータの {e}。", file)
+        for value in values:
+            if embargo.parse_w3cdtf(value) is None:
+                typer.echo(
+                    f"警告: 利用可能日 {value} を日付として読み込めませんでした。{file}",
+                    err=True,
+                )
+        expired_date = embargo.expired_date(values, today)
+        if expired_date is not None:
+            expired.append((file, expired_date))
+    return expired
+
+
+def update_to_open_access(files: list[Path]) -> None:
+    """メタデータのファイルの access_rights を open access に更新する
+
+    一部のファイルだけが更新されないよう、すべての更新内容を作成してから書き出す
+    """
+    updates = []
+    for file in files:
+        # 改行コードを変更しないよう、newline="" を指定する
+        with open(file, encoding="utf-8", newline="") as f:
+            text = f.read()
+        try:
+            updates.append((file, embargo.open_access_text(text)))
+        except embargo.AccessRightsUpdateError as e:
+            exit_with_error(
+                f"メタデータの {e}。ファイルは更新していません。"
+                "以下のファイルの access_rights を直接編集してください。",
+                file,
             )
-            continue
-        available_dates.append((parsed, d["date"]))
-    if not available_dates:
-        return None
-    return max(available_dates, key=lambda item: item[0])
+    for file, text in updates:
+        with open(file, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        logger.info(f"{file}のdcterms:accessRightsをopen accessに変更しました")
 
 
 @app.command()
@@ -797,29 +810,13 @@ def check_expired_embargo(
     """
     work_path = Path(work_dir)
     if not work_path.is_dir():
-        typer.echo(f"エラー: フォルダ {work_dir} がありません。", err=True)
-        raise typer.Exit(code=1)
+        exit_with_error(f"フォルダ {work_dir} がありません。")
 
-    yaml = YAML()
-    yaml.preserve_quotes = True
-    today = date.today()
-    for file in sorted(work_path.glob("*/jpcoar20.yaml")):
-        with open(file, encoding="utf-8") as f:
-            entry = yaml.load(f)
-        if entry.get("access_rights") != "embargoed access":
-            continue
-
-        # 利用可能日が複数ある場合は、最も遅い日を過ぎていればエンバーゴ期間の終了とする
-        end_date = embargo_end_date(entry, file)
-        if end_date is None or end_date[0] > today:
-            continue
-
-        typer.echo(f"{end_date[1]}\t{file}")
-        if update:
-            entry["access_rights"] = "open access"
-            with open(file, "w", encoding="utf-8") as f:
-                yaml.dump(entry, f)
-            logger.info(f"{file}のdcterms:accessRightsをopen accessに変更しました")
+    expired = find_expired_embargo(work_path)
+    for file, expired_date in expired:
+        typer.echo(f"{expired_date}\t{file}")
+    if update:
+        update_to_open_access([file for file, _ in expired])
 
 
 class ValidateFormat(str, Enum):
