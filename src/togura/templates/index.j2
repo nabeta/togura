@@ -7,6 +7,10 @@
     {{ site_name }}
   </h1>
 
+  <h2>最近の登録</h2>
+
+  {{ m.entry_list(entries) }}
+
   <h2>収録資料の一覧</h2>
 
   <div class="pb-3">
@@ -14,10 +18,6 @@
       <a href="index{{ page }}.html">index{{ page }}.html</a>
     {% endfor %}
   </div>
-
-  <h2>最近の登録</h2>
-
-  {{ m.entry_list(entries) }}
 
   {{ m.list_footer(now) }}
 {% endblock %}
