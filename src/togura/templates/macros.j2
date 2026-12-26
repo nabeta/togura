@@ -8,7 +8,7 @@
   </p>
 {% endmacro %}
 
-{# 一覧ページの資料一覧 #}
+{# 一覧ページの資料一覧。entry.pathは一覧ページから資料のフォルダへの相対パスで、コレクションの一覧ページでのみ指定する #}
 {% macro entry_list(entries) %}
   <ul>
     {% for entry in entries %}
@@ -16,7 +16,7 @@
       {% set creators = (entry.creator or [])|map(attribute="creator_name")|select|map("first")|map(attribute="name")|join("; ") %}
       <li>
         {# リンクの先頭に空白が入らないよう、登録番号の前の空白を削除する #}
-        <a href="{{ entry.id }}/ro-crate-preview.html">
+        <a href="{{ (entry.path or entry.id)|urlencode }}/ro-crate-preview.html">
           {{- entry.id }}
           [{{ entry.type }}]
           {{ creators }}.

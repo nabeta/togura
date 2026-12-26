@@ -6,8 +6,10 @@ from urllib.parse import urljoin
 
 from resync import CapabilityList, ChangeList, Resource, ResourceList, SourceDescription
 
+from togura import collection
+
 # 公開用のフォルダのうち、資料のフォルダではないもの
-NON_ENTRY_DIRS = {".keep", ".well-known", "images"}
+NON_ENTRY_DIRS = {".keep", ".well-known", "images", collection.COLLECTIONS_DIR}
 
 
 def generate(output_dir, trash_dir, base_url, data_dir=None, date_from=None):
@@ -127,15 +129,15 @@ def change_list(data_dir, trash_dir, base_url, date_from, now, output_dir=None):
 
 
 def entry_changes(entries_dir, base_url, change):
-    """資料のフォルダごとの (変更日時, URL, 変更の種類, 登録番号) の一覧"""
+    """資料のフォルダごとの (変更日時, URL, 変更の種類, 登録番号) の一覧。コレクションの中の資料も含む"""
     if not entries_dir.is_dir():
         return []
     changes = []
-    for entry_dir in sorted(entries_dir.iterdir()):
+    for entry_dir in collection.entry_dirs(entries_dir):
         yaml_path = entry_dir / "jpcoar20.yaml"
-        if entry_dir.name.startswith(".") or not yaml_path.is_file():
+        if not yaml_path.is_file():
             continue
-        entry_id = entry_dir.name.split("_")[0]
+        entry_id = collection.entry_id_of(entry_dir)
         changes.append(
             (mtime(yaml_path), entry_url(base_url, entry_id), change, entry_id)
         )

@@ -11,6 +11,15 @@
 
   {{ m.entry_list(entries) }}
 
+  {% if collections %}
+    <h2>コレクション</h2>
+    <ul>
+      {% for collection in collections %}
+        <li><a href="collections/{{ collection.name|urlencode }}/index.html">{{ collection.title }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
   <h2>収録資料の一覧</h2>
 
   <div class="pb-3">

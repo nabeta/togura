@@ -6,16 +6,18 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlparse
 
-from jinja2 import Environment, FileSystemLoader
+from jinja2 import ChoiceLoader, Environment, FileSystemLoader
 from more_itertools import chunked
 from ruamel.yaml import YAML
 
-from togura import iiif, signposting
+from togura import collection, iiif, signposting
 from togura.config import Config
 
 logger = getLogger(__name__)
 logger.setLevel(INFO)
 
+# Toguraに含まれるテンプレート
+PACKAGE_TEMPLATES = Path(__file__).parent / "templates"
 # トップページ（index.html）に表示する最近の登録の件数
 RECENT_ENTRIES = 10
 
@@ -34,15 +36,21 @@ def template_dir() -> Path:
     custom_dir = Path.cwd() / "templates"
     if custom_dir.is_dir():
         return custom_dir
-    return Path(__file__).parent / "templates"
+    return PACKAGE_TEMPLATES
 
 
 def create_environment(templates: Path) -> Environment:
     """テンプレートを読み込むJinjaの環境を作成する"""
     # 資料のメタデータに含まれる "<" や "&" などの文字をエスケープする
-    env = Environment(
-        loader=FileSystemLoader(templates, encoding="utf8"), autoescape=True
+    # 以前のバージョンで作成した templates フォルダには新しいテンプレートがないため、
+    # フォルダにないテンプレートは、Toguraに含まれるものを使用する
+    loader = ChoiceLoader(
+        [
+            FileSystemLoader(templates, encoding="utf8"),
+            FileSystemLoader(PACKAGE_TEMPLATES, encoding="utf8"),
+        ]
     )
+    env = Environment(loader=loader, autoescape=True)
     env.filters["filename"] = filename
     # 最終更新日として表示する日時
     # Jinja2はenv.globalsの型を既定の値から推論するため、任意の値を入れられるようにする
@@ -56,7 +64,7 @@ def entry_sort_key(path: Path):
 
     登録番号が数字でないフォルダは、登録番号のあるフォルダのあとに並べる
     """
-    entry_id = path.name.split("_")[0]
+    entry_id = collection.entry_id_of(path)
     if entry_id.isdigit():
         return (1, int(entry_id), path.name)
     return (0, 0, path.name)
@@ -107,13 +115,113 @@ def write_html(path: Path, html: str) -> None:
     logger.debug(path)
 
 
+def root_path(path: str) -> str:
+    """公開用のフォルダの中の path のフォルダから、トップページのフォルダへの相対パス"""
+    return "/".join([".."] * len(Path(path).parts))
+
+
+def collection_page_filename(number: int) -> str:
+    """コレクションの一覧ページのファイル名。1ページ目は index.html、2ページ目以降は index2.html など"""
+    return "index.html" if number == 1 else f"index{number}.html"
+
+
+def write_collection_pages(
+    env: Environment,
+    output_dir: Path,
+    collections: dict[str, collection.CollectionInfo],
+    collection_entries: dict[str, list],
+    site_name: str,
+    per_page: int,
+) -> None:
+    """コレクションごとの一覧ページ（collections/<コレクション名>/index.html、index2.html など）を出力する
+
+    コレクションのタイトルと説明、直下のコレクションへのリンク、直下の資料の一覧を表示する。
+    資料は per_page 件ずつのページに分け、資料がなくても1ページ目は出力する。
+    collections は、コレクションのパスごとの、タイトルと説明。collection_entries は、コレクションのパスごとの、直下の資料の一覧
+    """
+    for path, info in collections.items():
+        parent = collection.parent_path(path)
+        collection_dir = output_dir / path
+        collection_dir.mkdir(parents=True, exist_ok=True)
+        root = root_path(path)
+        # 資料は公開用のフォルダの直下にあるため、一覧ページからの相対パスをリンクにする
+        entries = [
+            {**entry, "path": f"{root}/{entry['id']}"}
+            for entry in collection_entries.get(path, [])
+        ]
+        for page in paginate(entries, per_page) or [Page(1, [], 1)]:
+            write_html(
+                collection_dir / collection_page_filename(page.number),
+                env.get_template("collection.j2").render(
+                    name=Path(path).name,
+                    titles=list(info.titles.items()),
+                    descriptions=list(info.descriptions.items()),
+                    # 最上位のコレクションでは、collections/index.html へのリンクにする
+                    parent_name=(
+                        collections[parent].display_title(parent)
+                        if parent != collection.COLLECTIONS_DIR
+                        else "コレクションの一覧"
+                    ),
+                    collections=child_collections(collections, path),
+                    entries=page.entries,
+                    total_entries=len(entries),
+                    page=page.number,
+                    per_page=per_page,
+                    total_pages=page.total_pages,
+                    previous_page=page.previous_page
+                    and collection_page_filename(page.previous_page),
+                    next_page=page.next_page
+                    and collection_page_filename(page.next_page),
+                    root=root,
+                    site_name=site_name,
+                ),
+            )
+
+
+def write_collections_index(
+    env: Environment,
+    output_dir: Path,
+    collections: dict[str, collection.CollectionInfo],
+    site_name: str,
+) -> None:
+    """最上位のコレクションの一覧ページ（collections/index.html）を出力する
+
+    コレクションがなければ出力しない。ただし、以前に出力した collections フォルダが残っている場合は、
+    削除したコレクションへのリンクが残らないように出力し直す
+    """
+    collections_dir = output_dir / collection.COLLECTIONS_DIR
+    if not collections and not collections_dir.is_dir():
+        return
+    collections_dir.mkdir(parents=True, exist_ok=True)
+    write_html(
+        collections_dir / "index.html",
+        env.get_template("collections.j2").render(
+            collections=child_collections(collections, collection.COLLECTIONS_DIR),
+            root=root_path(collection.COLLECTIONS_DIR),
+            site_name=site_name,
+        ),
+    )
+
+
+def child_collections(
+    collections: dict[str, collection.CollectionInfo], parent: str
+) -> list[dict[str, str]]:
+    """parent のフォルダの直下のコレクションの、フォルダ名（name）と表示するタイトル（title）"""
+    return [
+        {"name": Path(path).name, "title": info.display_title(path)}
+        for path, info in collections.items()
+        if collection.parent_path(path) == parent
+    ]
+
+
 def generate(
     data_dir, output_dir, base_url, per_page=100, loaded_entries=None, track=None
 ):
     """HTMLを作成する
 
     資料ごとの詳細画面（<登録番号>/ro-crate-preview.html）、一覧ページ
-    （index1.html など）、トップページ（index.html）を出力し、画像ファイルをコピーする
+    （index1.html など）、トップページ（index.html）を出力し、画像ファイルをコピーする。
+    コレクションごとの一覧ページは collections フォルダに出力する
 
     loaded_entries は、資料のフォルダのパスと読み込み済みのメタデータの辞書。含まれていない
     資料は、jpcoar20.yaml を読み込む
@@ -128,14 +236,18 @@ def generate(
     env = create_environment(templates)
     yaml = YAML()
 
+    # コレクションのパスと、そのタイトル・説明
+    collections = {
+        path: collection.load_info(directory)
+        for path, directory in collection.collection_dirs(data_dir).items()
+    }
+
     # 詳細画面を出力する。一覧は新しい順（登録番号の降順）とする
     entries = []
+    # コレクションのパスと、その直下の資料の一覧
+    collection_entries: dict[str, list] = {}
     paths = sorted(
-        (
-            path
-            for path in data_dir.iterdir()
-            if path.is_dir() and not path.name.startswith(".")
-        ),
+        collection.entry_dirs(data_dir),
         key=entry_sort_key,
         reverse=True,
     )
@@ -150,9 +262,18 @@ def generate(
             logger.warning(f"{path}の資料はタイトルがないため、スキップしました")
             continue
 
-        entry["id"] = path.name.split("_")[0]
+        entry["id"] = collection.entry_id_of(path)
         entries.append(entry)
+        # 資料は、コレクションの中にある場合も、公開用のフォルダの直下に出力する
         (output_dir / entry["id"]).mkdir(parents=True, exist_ok=True)
+        # 資料が直接入っているコレクション。コレクションの中でなければ空の文字列
+        collection_path = (
+            collection.public_path(path.parent, data_dir)
+            if path.parent != data_dir
+            else ""
+        )
+        if collection_path:
+            collection_entries.setdefault(collection_path, []).append(entry)
         # generate コマンドで出力したIIIFマニフェスト（画像ファイルのある資料のみ）
         iiif_manifest = (
             iiif.manifest_url(base_url, entry["id"])
@@ -167,11 +288,23 @@ def generate(
                 files=files,
                 signposting_links=signposting.links(entry, files, base_url),
                 base_url=base_url,
+                collection_path=collection_path,
+                collection_title=(
+                    collections[collection_path].display_title(collection_path)
+                    if collection_path
+                    else ""
+                ),
                 site_name=conf.site_name,
                 mirador_url=conf.mirador_url,
                 iiif_manifest=iiif_manifest,
             ),
         )
+
+    # コレクションごとの一覧ページを出力する
+    write_collections_index(env, output_dir, collections, conf.site_name)
+    write_collection_pages(
+        env, output_dir, collections, collection_entries, conf.site_name, per_page
+    )
 
     # 一覧ページ（index1.html など）を出力する
     pages = paginate(entries, per_page)
@@ -194,6 +327,7 @@ def generate(
         env.get_template("index.j2").render(
             entries=entries[:RECENT_ENTRIES],
             total_pages=len(pages),
+            collections=child_collections(collections, collection.COLLECTIONS_DIR),
             site_name=conf.site_name,
         ),
     )

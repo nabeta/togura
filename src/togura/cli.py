@@ -17,6 +17,7 @@ from ruamel.yaml import YAML, YAMLError
 
 import togura.migrate as migrate_repository
 from togura import (
+    collection,
     embargo,
     fixity,
     html,
@@ -29,6 +30,7 @@ from togura import (
     sitemap,
     verify,
 )
+from togura.collection import entry_id_of
 from togura.config import Config, write_config
 from togura.progress import ProgressDisplay
 
@@ -272,26 +274,30 @@ def setup(
     typer.echo(f"Toguraの初期設定が完了しました。設定ファイル: {config_path}")
 
 
-def entry_id_of(path: Path) -> str:
-    """資料のフォルダ名から登録番号を取り出す。フォルダ名は「登録番号_任意の文字列」"""
-    return path.name.split("_")[0]
-
-
-def check_work_files(paths: list[Path]) -> None:
-    """work フォルダにフォルダ以外のファイルがあれば、エラーを表示して終了する"""
+def check_work_files(paths: list[Path], data_dir: Path) -> None:
+    """work フォルダとコレクションのフォルダにフォルダ以外のファイルがあれば、エラーを表示して終了する"""
     files = [path for path in paths if not path.is_dir()]
     if files:
         for path in files:
             typer.echo(
-                f"エラー: work フォルダにファイル {path.name} があります。資料のファイルは資料ごとのフォルダの中に保存してください。",
+                f"エラー: work フォルダにファイル {path.relative_to(data_dir).as_posix()} があります。資料のファイルは資料ごとのフォルダの中に保存してください。",
                 err=True,
             )
         raise typer.Exit(code=1)
 
 
 def check_entry_ids(paths: list[Path]) -> None:
-    """登録番号の書式と重複を確認し、問題があればエラーを表示して終了する"""
+    """登録番号の書式と重複を確認し、問題があればエラーを表示して終了する
+
+    登録番号は、コレクションが異なる場合も重複できない（公開用のフォルダやチェックサムの記録を登録番号で管理するため）
+    """
     for path in paths:
+        if not re.match(r"[0-9]", path.name):
+            exit_with_error(
+                f"フォルダ {path.name} の名前の書式が正しくありません。"
+                "資料のフォルダの名前は半角の数字（登録番号）で、コレクションのフォルダの名前は _ （アンダースコア）で始めてください。",
+                path,
+            )
         entry_id = entry_id_of(path)
         if not re.fullmatch(r"[0-9]+", entry_id):
             typer.echo(
@@ -308,6 +314,24 @@ def check_entry_ids(paths: list[Path]) -> None:
                 err=True,
             )
             raise typer.Exit(code=1)
+
+
+def check_collections(collections: list[Path]) -> None:
+    """コレクションのフォルダの名前と collection.yml を確認し、正しくなければエラーを表示して終了する"""
+    for path in collections:
+        name = collection.public_name(path)
+        if not name or name.startswith("."):
+            exit_with_error(
+                f"コレクションのフォルダ {path.name} の名前が正しくありません。_ のあとに . 以外の文字で始まる名前を入力してください。",
+                path,
+            )
+        try:
+            collection.load_info(path)
+        except collection.CollectionFileError as e:
+            exit_with_error(
+                f"コレクションの {collection.COLLECTION_FILENAME} の{e}",
+                path / collection.COLLECTION_FILENAME,
+            )
 
 
 def warn_leading_zero_dirs(paths: list[Path]) -> None:
@@ -536,8 +560,10 @@ def generate_entry_files(
         raise typer.Exit(code=1) from e
 
 
-def warn_leftover_output(output_dir: Path, entries: list[tuple[Path, dict]]) -> None:
-    """work フォルダから削除したあとも公開用のフォルダに残っているファイル・資料のフォルダがあれば、警告を表示する
+def warn_leftover_output(
+    output_dir: Path, entries: list[tuple[Path, dict]], collection_paths: list[str]
+) -> None:
+    """work フォルダから削除したあとも公開用のフォルダに残っているファイル・資料とコレクションのフォルダがあれば、警告を表示する
 
     公開用のフォルダのファイルは削除しない
     """
@@ -553,6 +579,11 @@ def warn_leftover_output(output_dir: Path, entries: list[tuple[Path, dict]]) -> 
             f"公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
             "資料を取り下げた場合は、このフォルダを削除し、Webサーバからも削除してください。"
             "削除するまで、ResourceSyncのリソースリストにも含まれます。"
+        )
+    for path in verify.leftover_collection_dirs(output_dir, collection_paths):
+        logger.warning(
+            f"公開用のフォルダに、work フォルダにないコレクションのフォルダ public/{path} があります。"
+            "コレクションを削除した場合は、このフォルダを削除し、Webサーバからも削除してください。"
         )
 
 
@@ -594,10 +625,13 @@ def generate(
     base_url = config.base_url
 
     # .DS_Store などの隠しファイルは対象外とする（html.generate と同じ）
-    paths = sorted(path for path in data_dir.glob("*") if not path.name.startswith("."))
+    all_paths = collection.walk(data_dir)
+    collections = [path for path in all_paths if collection.is_collection(path)]
+    paths = [path for path in all_paths if not collection.is_collection(path)]
     # 出力を始める前に、work フォルダの中身、すべての資料の登録番号とメタデータを確認する
-    check_work_files(paths)
+    check_work_files(paths, data_dir)
     check_entry_ids(paths)
+    check_collections(collections)
     warn_leading_zero_dirs(paths)
     with ProgressDisplay() as progress:
         entries = load_entries(paths, progress)
@@ -626,7 +660,7 @@ def generate(
                 "ディスクの空き容量などを確認して、再度 generate コマンドを実行してください。"
                 "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
             )
-        warn_leftover_output(output_dir, entries)
+        warn_leftover_output(output_dir, entries, collection.public_paths(data_dir))
 
         html.generate(
             data_dir,
@@ -747,14 +781,17 @@ def migrate(
 
 
 def find_expired_embargo(work_path: Path) -> list[tuple[Path, object]]:
-    """エンバーゴ期間が終了している資料の (メタデータのファイル, 利用可能日) の一覧を返す
+    """エンバーゴ期間が終了している資料の (メタデータのファイル, 利用可能日) の一覧を返す。コレクションの中の資料も含む
 
     日付として読み込めない利用可能日は、警告を表示して無視する
     """
     yaml = YAML()
     today = date.today()
     expired = []
-    for file in sorted(work_path.glob("*/jpcoar20.yaml")):
+    for path in collection.entry_dirs(work_path):
+        file = path / "jpcoar20.yaml"
+        if not file.is_file():
+            continue
         entry = load_entry(yaml, file)
         if entry.get("access_rights") != embargo.EMBARGOED_ACCESS:
             continue

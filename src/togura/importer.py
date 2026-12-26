@@ -12,7 +12,7 @@ from pyalex import Works
 from requests import HTTPError
 from ruamel.yaml import YAML
 
-from togura import cinii
+from togura import cinii, collection
 from togura.config import Config
 
 logger = getLogger(__name__)
@@ -65,7 +65,11 @@ def import_from_work_id(file):
             continue
 
         # 作成済みのメタデータを上書きしない
-        existing = sorted(work_dir.glob(f"{entry_id}_*"))
+        existing = [
+            path
+            for path in (collection.entry_dirs(work_dir) if work_dir.is_dir() else [])
+            if collection.entry_id_of(path) == entry_id
+        ]
         if existing:
             logger.warning(
                 f"登録番号 {entry_id} の資料はすでに {existing[0]} にあるため、スキップしました"

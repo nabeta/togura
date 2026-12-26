@@ -19,7 +19,8 @@ from urllib.parse import quote, unquote
 
 import requests
 
-from togura import fixity
+from togura import collection, fixity
+from togura.collection import entry_id_of
 from togura.jpcoar import DATA_DIR
 from togura.resourcesync import NON_ENTRY_DIRS
 
@@ -103,6 +104,30 @@ def leftover_entry_dirs(output_dir: Path, entry_ids: set[str]) -> list[str]:
     )
 
 
+def leftover_collection_dirs(
+    output_dir: Path, collection_paths: list[str]
+) -> list[str]:
+    """公開用の collections フォルダにあるのに、work フォルダにないコレクションのフォルダ
+
+    引数と戻り値は、いずれも公開用のフォルダからの相対パス。親のフォルダが戻り値に含まれる場合、
+    その中のフォルダは含めない
+    """
+    leftovers = []
+    for parent in [collection.COLLECTIONS_DIR, *collection_paths]:
+        parent_dir = output_dir / parent
+        if not parent_dir.is_dir():
+            continue
+        for path in parent_dir.iterdir():
+            relative = f"{parent}/{path.name}"
+            if (
+                path.is_dir()
+                and not path.name.startswith(".")
+                and relative not in collection_paths
+            ):
+                leftovers.append(relative)
+    return sorted(leftovers)
+
+
 # togura verify コマンド
 
 
@@ -121,19 +146,11 @@ ENTRY_PARENT_DIRS = ["work", "archive", "trash"]
 
 
 def entry_dirs(root: Path, parent: str) -> list[Path]:
-    """work・archive・trash フォルダの資料のフォルダ（名前が . で始まるものを除く）"""
+    """work・archive・trash フォルダの資料のフォルダ。コレクションの中の資料も含む"""
     parent_dir = root / parent
     if not parent_dir.is_dir():
         return []
-    return sorted(
-        path
-        for path in parent_dir.iterdir()
-        if path.is_dir() and not path.name.startswith(".")
-    )
-
-
-def entry_id_of(path: Path) -> str:
-    return path.name.split("_")[0]
+    return collection.entry_dirs(parent_dir)
 
 
 def check_entry_files(root: Path, entry_ids: set[str] | None, report: Report) -> None:
@@ -149,7 +166,7 @@ def check_entry_files(root: Path, entry_ids: set[str] | None, report: Report) ->
             found_ids.add(entry_id)
             if entry_ids is not None and entry_id not in entry_ids:
                 continue
-            label = f"{parent}/{entry_dir.name}"
+            label = entry_dir.relative_to(root).as_posix()
             if not fixity.checksums_path(checksums_dir, entry_id).is_file():
                 # archive・trash の資料は、チェックサムを記録する前に移動したものがあるため警告しない。
                 # メタデータのみの資料は、記録するファイルがないため警告しない
@@ -214,6 +231,15 @@ def check_public(root: Path, entry_ids: set[str] | None, report: Report) -> None
         if entry_ids is None or entry_id in entry_ids:
             report.warnings.append(
                 f"公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
+            )
+    if entry_ids is None:
+        work_dir = root / "work"
+        collection_paths = (
+            collection.public_paths(work_dir) if work_dir.is_dir() else []
+        )
+        for path in leftover_collection_dirs(output_dir, collection_paths):
+            report.warnings.append(
+                f"公開用のフォルダに、work フォルダにないコレクションのフォルダ public/{path} があります。"
             )
 
 
