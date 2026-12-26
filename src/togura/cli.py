@@ -1,6 +1,7 @@
 import calendar
 import re
 import shutil
+import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -334,10 +335,14 @@ def to_plain(value):
     """YAMLから読み込んだ値を、通常の辞書・リスト・文字列に変換する
 
     ruamel.yaml の値は、書式やコメントなど、YAMLに書き戻すための情報も保持しており、
-    メモリを多く使用する。日付や数値などは変換しない
+    メモリを多く使用する。日付や数値などは変換しない。
+    title や lang などのキーは多くの資料で繰り返し使用するため、同じ文字列を共有する
     """
     if isinstance(value, dict):
-        return {to_plain(key): to_plain(item) for key, item in value.items()}
+        return {
+            sys.intern(str(key)) if isinstance(key, str) else key: to_plain(item)
+            for key, item in value.items()
+        }
     if isinstance(value, list):
         return [to_plain(item) for item in value]
     if isinstance(value, str):

@@ -137,6 +137,15 @@ def test_to_plain_values():
         assert str(plain[key]) == str(entry[key])
 
 
+def test_to_plain_shares_keys():
+    """繰り返し使用するキーは、資料ごとに保持せず、同じ文字列を共有する"""
+    text = "title:\n  - title: 紀要\n    lang: ja\n1: 数値のキー\n"
+    first, second = (to_plain(YAML().load(text)) for _ in range(2))
+    assert first == {"title": [{"title": "紀要", "lang": "ja"}], 1: "数値のキー"}
+    for a, b in [(first, second), (first["title"][0], second["title"][0])]:
+        assert all(x is y for x, y in zip(a, b, strict=True))
+
+
 def test_load_entries_returns_plain_values(project):
     """YAMLに書き戻すための情報を保持せず、メモリの使用量を抑える"""
     path = add_work(project, "1_bulletin")
