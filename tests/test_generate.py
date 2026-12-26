@@ -363,7 +363,7 @@ def test_generate_too_long_abstract(project):
     assert str(work / "jpcoar20.yaml") in result.output
 
 
-WARNING = "の名前が0で始まっています。登録番号は0で始めないでください。"
+WARNING = "の名前が0で始まっています。登録番号は0で始めないことをお勧めします。"
 
 
 @pytest.mark.parametrize("dir_name", ["01_bulletin", "0_bulletin", "007_bulletin"])

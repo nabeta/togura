@@ -318,7 +318,7 @@ def warn_leading_zero_dirs(paths: list[Path]) -> None:
     for path in paths:
         if path.is_dir() and path.name.startswith("0"):
             logger.warning(
-                f"フォルダ {path.name} の名前が0で始まっています。登録番号は0で始めないでください。"
+                f"フォルダ {path.name} の名前が0で始まっています。登録番号は0で始めないことをお勧めします。"
             )
 
 
