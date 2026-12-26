@@ -351,10 +351,19 @@ def to_plain(value):
 
 
 def load_entry(yaml: YAML, yaml_path: Path) -> dict:
-    """jpcoar20.yaml を読み込む。YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する"""
+    """jpcoar20.yaml を読み込む
+
+    文字コードがUTF-8でない、YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する
+    """
     try:
         with open(yaml_path, encoding="utf-8") as file:
             entry = yaml.load(file)
+    except UnicodeDecodeError:
+        exit_with_error(
+            "メタデータの文字コードがUTF-8ではありません。"
+            "テキストエディタで、文字コードをUTF-8にして保存し直してください。",
+            yaml_path,
+        )
     except YAMLError as e:
         typer.echo(e, err=True)
         exit_with_error("メタデータのYAMLの書式が正しくありません。", yaml_path)

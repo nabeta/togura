@@ -207,6 +207,22 @@ def test_check_expired_embargo_invalid_file(work, text, message, args):
     assert expired.read_bytes() == before
 
 
+@pytest.mark.parametrize("args", [[], ["--update"]])
+def test_check_expired_embargo_not_utf8(work, args):
+    """文字コードがUTF-8でないファイルがあれば、どのファイルも更新せずに終了する"""
+    expired = write_entry(work, "1_expired", available("2016-04-01"))
+    sjis = write_entry(work, "2_sjis", available("2016-04-01"))
+    sjis.write_text(sjis.read_text(encoding="utf-8"), encoding="cp932")
+    before = [expired.read_bytes(), sjis.read_bytes()]
+
+    result = runner.invoke(app, ["check-expired-embargo", *args])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "エラー: メタデータの文字コードがUTF-8ではありません。" in result.output
+    assert "work/2_sjis/jpcoar20.yaml" in result.output
+    assert [expired.read_bytes(), sjis.read_bytes()] == before
+
+
 @pytest.mark.parametrize(
     "value",
     [

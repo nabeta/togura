@@ -316,6 +316,20 @@ def test_generate_invalid_title(project, title_yaml):
     assert list((project / "checksums").iterdir()) == []
 
 
+@pytest.mark.parametrize("encoding", ["cp932", "euc_jp", "utf-16"])
+def test_generate_not_utf8(project, encoding):
+    """メタデータの文字コードがUTF-8でない場合は、ファイルを出力する前にエラーを表示して終了する"""
+    add_work(project, "1_bulletin")
+    yaml_path = add_work(project, "2_bulletin") / "jpcoar20.yaml"
+    yaml_path.write_text("title:\n- title: 紀要\n  lang: ja\n", encoding=encoding)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "エラー: メタデータの文字コードがUTF-8ではありません。" in result.output
+    assert str(yaml_path) in result.output
+    assert not (project / "public" / "1").exists()
+
+
 def test_generate_lists_all_entries_without_title(project):
     invalid = [
         set_title(add_work(project, name), "title: []")
