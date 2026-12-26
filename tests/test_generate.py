@@ -1,3 +1,4 @@
+import datetime
 import hashlib
 import os
 import shutil
@@ -9,7 +10,14 @@ from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from togura import fixity, ro_crate
-from togura.cli import app, create_project_files, warn_leading_zero_dirs
+from togura.cli import (
+    app,
+    create_project_files,
+    load_entries,
+    to_plain,
+    warn_leading_zero_dirs,
+)
+from togura.progress import ProgressDisplay
 
 runner = CliRunner()
 SAMPLE_YAML = (
@@ -69,6 +77,74 @@ def test_generate(project):
         assert (project / "public" / name).is_file()
     # 画像ファイルのない資料には、IIIFマニフェストを出力しない
     assert not (project / "public" / "1" / "manifest.json").exists()
+
+
+def container_types(value) -> set[type]:
+    """値に含まれる、すべての階層の辞書・リスト・文字列の型"""
+    types = {type(value)} if isinstance(value, dict | list | str) else set()
+    if isinstance(value, dict):
+        children = [*value.keys(), *value.values()]
+    else:
+        children = value if isinstance(value, list) else []
+    return types.union(*(container_types(child) for child in children))
+
+
+@pytest.mark.parametrize(
+    "yaml_path",
+    sorted(SAMPLE_YAML.parent.parent.glob("*/jpcoar20.yaml")),
+    ids=lambda path: path.parent.name,
+)
+def test_to_plain_samples(yaml_path):
+    entry = YAML().load(yaml_path.read_text(encoding="utf-8"))
+    plain = to_plain(entry)
+    assert plain == entry
+    assert list(plain) == list(entry)
+    assert container_types(plain) <= {dict, list, str}
+
+
+def test_to_plain_values():
+    """日付や数値などの値と、アンカー・マージキーで参照した値を保持する"""
+    entry = YAML().load(
+        "date: 2024-01-02\n"
+        "integer: 10\n"
+        "float: 1.50\n"
+        "boolean: true\n"
+        "empty:\n"
+        "empty_list: []\n"
+        "quoted: '010'\n"
+        "folded: >-\n  a\n  b\n"
+        "base: &base {lang: ja}\n"
+        "alias: *base\n"
+        "merged:\n  <<: *base\n  name: 名前\n"
+    )
+    plain = to_plain(entry)
+    assert plain == {
+        "date": datetime.date(2024, 1, 2),
+        "integer": 10,
+        "float": 1.5,
+        "boolean": True,
+        "empty": None,
+        "empty_list": [],
+        "quoted": "010",
+        "folded": "a b",
+        "base": {"lang": "ja"},
+        "alias": {"lang": "ja"},
+        "merged": {"lang": "ja", "name": "名前"},
+    }
+    assert container_types(plain) <= {dict, list, str}
+    # XMLなどに出力する文字列も変わらない
+    for key in ["date", "integer", "float", "boolean", "quoted", "folded"]:
+        assert str(plain[key]) == str(entry[key])
+
+
+def test_load_entries_returns_plain_values(project):
+    """YAMLに書き戻すための情報を保持せず、メモリの使用量を抑える"""
+    path = add_work(project, "1_bulletin")
+    with ProgressDisplay() as progress:
+        [(loaded_path, entry)] = load_entries([path], progress)
+    assert loaded_path == path
+    assert entry["id"] == "1"
+    assert container_types(entry) <= {dict, list, str}
 
 
 def test_generate_reads_each_yaml_once(project, monkeypatch):

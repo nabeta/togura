@@ -330,6 +330,21 @@ def exit_with_error(message: str, path: Path | None = None) -> NoReturn:
     raise typer.Exit(code=1)
 
 
+def to_plain(value):
+    """YAMLから読み込んだ値を、通常の辞書・リスト・文字列に変換する
+
+    ruamel.yaml の値は、書式やコメントなど、YAMLに書き戻すための情報も保持しており、
+    メモリを多く使用する。日付や数値などは変換しない
+    """
+    if isinstance(value, dict):
+        return {to_plain(key): to_plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [to_plain(item) for item in value]
+    if isinstance(value, str):
+        return str(value)
+    return value
+
+
 def load_entries(
     paths: list[Path], progress: ProgressDisplay
 ) -> list[tuple[Path, dict]]:
@@ -354,7 +369,8 @@ def load_entries(
         if not isinstance(entry, dict):
             exit_with_error("メタデータが空、または正しくありません。", yaml_path)
         entry["id"] = entry_id_of(path)
-        entries.append((path, entry))
+        # 資料が多い場合にメモリを使いすぎないよう、変換した値のみを保持する
+        entries.append((path, to_plain(entry)))
     check_titles(entries)
     return entries
 
