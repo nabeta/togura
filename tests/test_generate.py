@@ -192,6 +192,57 @@ def test_generate_missing_metadata(project):
     assert "'type'にエラーがあります" in result.output
 
 
+def set_title(work: Path, title_yaml: str) -> Path:
+    """メタデータのタイトルを、YAMLで記述した title_yaml に置き換える（空の場合は項目を削除する）"""
+    yaml = YAML()
+    yaml_path = work / "jpcoar20.yaml"
+    entry = yaml.load(yaml_path.read_text(encoding="utf-8"))
+    del entry["title"]
+    entry.update(yaml.load(title_yaml) or {})
+    with open(yaml_path, "w", encoding="utf-8") as f:
+        yaml.dump(entry, f)
+    return yaml_path
+
+
+@pytest.mark.parametrize(
+    "title_yaml",
+    [
+        "",
+        "title:",
+        "title: []",
+        "title: タイトル",
+        "title: [タイトル]",
+        "title: [{lang: ja}]",
+        "title: [{title: , lang: ja}]",
+        "title: [{title: ' ', lang: ja}]",
+        "title: [{title: 2024, lang: ja}]",
+        "title: [{title: タイトル, lang: ja}, {title: '', lang: en}]",
+    ],
+)
+def test_generate_invalid_title(project, title_yaml):
+    """タイトルがない場合は、ファイルを出力する前にエラーを表示して終了する"""
+    yaml_path = set_title(add_work(project, "1_bulletin"), title_yaml)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "タイトル（title）がないか、書式が正しくありません" in result.output
+    assert str(yaml_path) in result.output
+    assert not (project / "public" / "1").exists()
+    assert list((project / "checksums").iterdir()) == []
+
+
+def test_generate_lists_all_entries_without_title(project):
+    invalid = [
+        set_title(add_work(project, name), "title: []")
+        for name in ["1_bulletin", "3_bulletin"]
+    ]
+    valid = add_work(project, "2_bulletin") / "jpcoar20.yaml"
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert result.output.splitlines()[1:] == [str(path) for path in invalid]
+    assert str(valid) not in result.output
+
+
 def test_generate_too_long_abstract(project):
     """JaLCの文字数の上限を超える抄録があればエラーを表示して終了する"""
     work = add_work(project, "1_bulletin")

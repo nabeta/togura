@@ -332,7 +332,7 @@ def exit_with_error(message: str, path: Path | None = None) -> NoReturn:
 def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
     """資料のフォルダの jpcoar20.yaml をすべて読み込む
 
-    ファイルがない、YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する
+    ファイルがない、YAMLの書式が正しくない、内容が空、タイトルがない場合は、エラーを表示して終了する
     """
     yaml = YAML()
     entries = []
@@ -352,7 +352,38 @@ def load_entries(paths: list[Path]) -> list[tuple[Path, dict]]:
             exit_with_error("メタデータが空、または正しくありません。", yaml_path)
         entry["id"] = entry_id_of(path)
         entries.append((path, entry))
+    check_titles(entries)
     return entries
+
+
+def has_valid_title(entry: dict) -> bool:
+    """タイトル（title）が1件以上あり、すべてに空ではない文字列が入力されているか"""
+    titles = entry.get("title")
+    return (
+        isinstance(titles, list)
+        and len(titles) > 0
+        and all(
+            isinstance(title, dict)
+            and isinstance(title.get("title"), str)
+            and title["title"].strip() != ""
+            for title in titles
+        )
+    )
+
+
+def check_titles(entries: list[tuple[Path, dict]]) -> None:
+    """タイトルのない資料があれば、すべての資料のメタデータのファイルを表示して終了する"""
+    yaml_paths = [
+        str(path / "jpcoar20.yaml")
+        for path, entry in entries
+        if not has_valid_title(entry)
+    ]
+    if yaml_paths:
+        exit_with_error(
+            "以下のメタデータにタイトル（title）がないか、書式が正しくありません。"
+            "タイトルを入力して、再度 generate コマンドを実行してください。\n"
+            + "\n".join(yaml_paths)
+        )
 
 
 def check_checksums(
