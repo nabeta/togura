@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import logging
 import os
 import shutil
 from collections import Counter
@@ -366,36 +367,36 @@ WARNING = "の名前が0で始まっています。登録番号は0で始めな�
 
 
 @pytest.mark.parametrize("dir_name", ["01_bulletin", "0_bulletin", "007_bulletin"])
-def test_generate_warns_leading_zero_dir(project, dir_name):
+def test_generate_warns_leading_zero_dir(project, dir_name, caplog):
     """名前が0で始まるフォルダがあれば警告を表示し、出力は続ける"""
     add_work(project, dir_name)
     add_work(project, "2_bulletin")
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
-    assert f"警告: フォルダ {dir_name} {WARNING}" in result.output
+    assert f"フォルダ {dir_name} {WARNING}" in caplog.messages
     # 警告は0で始まるフォルダのみ
-    assert result.output.count(WARNING) == 1
+    assert caplog.text.count(WARNING) == 1
     assert "構築処理が完了しました" in result.output
     entry_id = dir_name.split("_")[0]
     assert (project / "public" / entry_id / "jpcoar20.xml").is_file()
 
 
-def test_generate_no_warning_without_leading_zero(project):
+def test_generate_no_warning_without_leading_zero(project, caplog):
     """0で始まるフォルダがなければ警告を表示しない"""
     add_work(project, "1_bulletin")
     add_work(project, "10_bulletin")
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
-    assert WARNING not in result.output
+    assert WARNING not in caplog.text
 
 
-def test_warn_leading_zero_dirs_ignores_files(tmp_path, capsys):
+def test_warn_leading_zero_dirs_ignores_files(tmp_path, caplog):
     """0で始まる名前でもフォルダでなければ警告しない"""
     (tmp_path / "01_bulletin").mkdir()
     (tmp_path / "0_memo.txt").write_text("memo", encoding="utf-8")
     warn_leading_zero_dirs(sorted(tmp_path.iterdir()))
-    assert capsys.readouterr().err.splitlines() == [
-        f"警告: フォルダ 01_bulletin {WARNING}"
+    assert caplog.record_tuples == [
+        ("togura.cli", logging.WARNING, f"フォルダ 01_bulletin {WARNING}")
     ]
 
 
@@ -741,28 +742,39 @@ def test_generate_stops_when_copy_is_corrupted(project, monkeypatch):
     assert not (project / "public" / "resourcelist.xml").exists()
 
 
-def test_generate_warns_leftover_data_file(project):
+def test_generate_warns_leftover_data_file(project, caplog):
     """work フォルダから削除したファイルが公開用のフォルダに残っていれば、警告を表示し、ファイルは削除しない"""
     work = add_work(project, "1_bulletin")
     (work / "fulltext.pdf").write_bytes(b"%PDF")
     (work / "old.pdf").write_bytes(b"old")
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
-    assert "警告" not in result.output
+    assert "公開用のフォルダに" not in caplog.text
 
     # ファイルの削除は、チェックサムの記録を更新して受け入れる必要がある
     (work / "old.pdf").unlink()
     result = runner.invoke(app, ["generate", "--accept-changes", "1"])
     assert result.exit_code == 0, result.output
     assert (
-        "警告: 公開用のフォルダに、work フォルダにないファイル public/1/data/old.pdf があります"
-        in result.output
+        "公開用のフォルダに、work フォルダにないファイル public/1/data/old.pdf があります"
+        in caplog.text
     )
     assert (project / "public" / "1" / "data" / "old.pdf").is_file()
     assert "構築処理が完了しました" in result.output
 
 
-def test_generate_warns_leftover_entry_dir(project):
+def test_generate_warns_existing_robots_txt(project, caplog):
+    """自分で作成した robots.txt がある場合は、上書きせずに警告を表示する"""
+    add_work(project, "1_bulletin")
+    robots = project / "public" / "robots.txt"
+    robots.write_text("User-agent: *\n", encoding="utf-8")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 0, result.output
+    assert "public/robots.txt はToguraが作成したものではないため" in caplog.text
+    assert robots.read_text(encoding="utf-8") == "User-agent: *\n"
+
+
+def test_generate_warns_leftover_entry_dir(project, caplog):
     """work フォルダにない資料のフォルダが公開用のフォルダに残っていれば、警告を表示し、フォルダは削除しない"""
     add_work(project, "1_bulletin")
     work2 = add_work(project, "2_withdrawn")
@@ -772,8 +784,8 @@ def test_generate_warns_leftover_entry_dir(project):
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
     assert (
-        "警告: 公開用のフォルダに、work フォルダにない資料のフォルダ public/2 があります"
-        in result.output
+        "公開用のフォルダに、work フォルダにない資料のフォルダ public/2 があります"
+        in caplog.text
     )
-    assert "public/1 " not in result.output
+    assert "public/1 " not in caplog.text
     assert (project / "public" / "2").is_dir()

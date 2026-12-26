@@ -125,14 +125,14 @@ def test_check_expired_embargo_multiple_available_dates(work):
     assert result.output.splitlines() == ["2016-04-01\twork/1_expired/jpcoar20.yaml"]
 
 
-def test_check_expired_embargo_invalid_date(work):
+def test_check_expired_embargo_invalid_date(work, caplog):
     """日付として読み込めない利用可能日は、警告を表示して無視する"""
     path = write_entry(work, "1_invalid", available("2016年4月"))
     result = runner.invoke(app, ["check-expired-embargo"])
     assert result.exit_code == 0, result.output
     assert (
-        f"警告: 利用可能日 2016年4月 を日付として読み込めませんでした。{path.relative_to(work.parent)}"
-        in result.output
+        f"利用可能日 2016年4月 を日付として読み込めませんでした。{path.relative_to(work.parent)}"
+        in caplog.messages
     )
 
 

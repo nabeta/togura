@@ -118,7 +118,7 @@ def test_verify_missing_work_file(project):
     )
 
 
-def test_verify_replaced_and_added_files_are_warnings(project):
+def test_verify_replaced_and_added_files_are_warnings(project, caplog):
     path = project / "work" / "1_bulletin" / "fulltext.pdf"
     path.write_bytes(b"%PDF 1 v2")
     os.utime(path, ns=(path.stat().st_mtime_ns + 10**9,) * 2)
@@ -127,19 +127,19 @@ def test_verify_replaced_and_added_files_are_warnings(project):
     assert result.exit_code == 0, result.output
     assert (
         "資料 work/1_bulletin のファイル fulltext.pdf は、チェックサムを記録したあとに置き換えられています"
-        in result.output
+        in caplog.text
     )
     assert (
         "資料 work/2_bulletin のファイル new.pdf のチェックサムが記録されていません"
-        in result.output
+        in caplog.text
     )
 
 
-def test_verify_entry_without_record(project):
+def test_verify_entry_without_record(project, caplog):
     add_work(project, "3_new", {"a.pdf": b"a"})
     result = verify()
     assert result.exit_code == 0, result.output
-    assert "資料 work/3_new のチェックサムが記録されていません" in result.output
+    assert "資料 work/3_new のチェックサムが記録されていません" in caplog.text
 
 
 def test_verify_archived_entry(project):
@@ -153,16 +153,16 @@ def test_verify_archived_entry(project):
     assert "資料 archive/2_bulletin のファイル fulltext.pdf の内容が" in result.output
 
 
-def test_verify_record_without_entry_dir(project):
+def test_verify_record_without_entry_dir(project, caplog):
     """記録があるのに資料のフォルダがない（バックアップで資料のフォルダが欠けている場合など）"""
     shutil.rmtree(project / "work" / "2_bulletin")
-    result = verify()
+    verify()
     assert (
         "チェックサムの記録 checksums/2.sha256 の資料のフォルダが、work・archive・trash のいずれのフォルダにもありません"
-        in result.output
+        in caplog.text
     )
     # 公開用のフォルダの資料のフォルダも残っている
-    assert "work フォルダにない資料のフォルダ public/2 があります" in result.output
+    assert "work フォルダにない資料のフォルダ public/2 があります" in caplog.text
 
 
 def test_verify_corrupted_public_file(project):

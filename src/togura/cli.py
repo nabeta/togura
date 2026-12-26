@@ -317,9 +317,8 @@ def warn_leading_zero_dirs(paths: list[Path]) -> None:
     """
     for path in paths:
         if path.is_dir() and path.name.startswith("0"):
-            typer.echo(
-                f"警告: フォルダ {path.name} の名前が0で始まっています。登録番号は0で始めないでください。",
-                err=True,
+            logger.warning(
+                f"フォルダ {path.name} の名前が0で始まっています。登録番号は0で始めないでください。"
             )
 
 
@@ -545,17 +544,15 @@ def warn_leftover_output(output_dir: Path, entries: list[tuple[Path, dict]]) -> 
     entry_ids = {entry["id"] for _, entry in entries}
     for entry_id in sorted(entry_ids):
         for name in verify.leftover_data_files(output_dir, entry_id):
-            typer.echo(
-                f"警告: 公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
-                "公開を取りやめる場合は、このファイルを削除し、Webサーバからも削除してください。",
-                err=True,
+            logger.warning(
+                f"公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
+                "公開を取りやめる場合は、このファイルを削除し、Webサーバからも削除してください。"
             )
     for entry_id in verify.leftover_entry_dirs(output_dir, entry_ids):
-        typer.echo(
-            f"警告: 公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
+        logger.warning(
+            f"公開用のフォルダに、work フォルダにない資料のフォルダ public/{entry_id} があります。"
             "資料を取り下げた場合は、このフォルダを削除し、Webサーバからも削除してください。"
-            "削除するまで、ResourceSyncのリソースリストにも含まれます。",
-            err=True,
+            "削除するまで、ResourceSyncのリソースリストにも含まれます。"
         )
 
 
@@ -650,7 +647,7 @@ def generate(
                 date_from=date_from.astimezone() if date_from else None,
             )
             for message in sitemap.generate(data_dir, output_dir, base_url):
-                typer.echo(f"警告: {message}", err=True)
+                logger.warning(message)
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
 
@@ -730,12 +727,10 @@ def migrate(
     skipped = [problem for problem in problems if not problem.error]
     errors = [problem for problem in problems if problem.error]
     if skipped:
-        typer.echo(
-            f"警告: {len(skipped)}件のファイルは、アクセスが制限されているなどの理由でダウンロードしませんでした。",
-            err=True,
+        files = "".join(f"\n  {problem.url}（{problem.reason}）" for problem in skipped)
+        logger.warning(
+            f"{len(skipped)}件のファイルは、アクセスが制限されているなどの理由でダウンロードしませんでした。{files}"
         )
-        for problem in skipped:
-            typer.echo(f"  {problem.url}（{problem.reason}）", err=True)
     if errors:
         typer.echo(
             f"エラー: {len(errors)}件のファイルを正しくダウンロードできませんでした。"
@@ -769,9 +764,8 @@ def find_expired_embargo(work_path: Path) -> list[tuple[Path, object]]:
             exit_with_error(f"メタデータの {e}。", file)
         for value in values:
             if embargo.parse_w3cdtf(value) is None:
-                typer.echo(
-                    f"警告: 利用可能日 {value} を日付として読み込めませんでした。{file}",
-                    err=True,
+                logger.warning(
+                    f"利用可能日 {value} を日付として読み込めませんでした。{file}"
                 )
         expired_date = embargo.expired_date(values, today)
         if expired_date is not None:
@@ -903,7 +897,7 @@ def verify_command(
         exit_with_error(str(e))
 
     for message in report.warnings:
-        typer.echo(f"警告: {message}", err=True)
+        logger.warning(message)
     for message in report.errors:
         typer.echo(f"エラー: {message}", err=True)
     typer.echo(
