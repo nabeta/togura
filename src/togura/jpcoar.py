@@ -831,7 +831,7 @@ def add_contributor(entry, root):
                 elem_affiliation = ET.SubElement(
                     elem_contributor, qname("jpcoar", "affiliation")
                 )
-                for affiliation_identifier in affiliation["name_identifier"]:
+                for affiliation_identifier in affiliation.get("name_identifier") or []:
                     elem_affiliation_identifier = ET.SubElement(
                         elem_affiliation,
                         qname("jpcoar", "nameIdentifier"),
@@ -842,7 +842,9 @@ def add_contributor(entry, root):
                             "nameIdentifierURI": affiliation_identifier["identifier"],
                         },
                     )
-                elem_affiliation_identifier.text = affiliation_identifier["identifier"]
+                    elem_affiliation_identifier.text = affiliation_identifier[
+                        "identifier"
+                    ]
                 for affiliation_name in affiliation["affiliation_name"]:
                     elem_affiliation_name = ET.SubElement(
                         elem_affiliation, qname("jpcoar", "affiliationName")

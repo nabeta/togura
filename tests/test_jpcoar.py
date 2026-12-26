@@ -342,3 +342,41 @@ def test_generate_sample_cao_valid_against_xsd():
     """nameType とURIのないファイル情報を含むXMLがJPCOARスキーマのXSDに適合する"""
     root = generate_sample_cao()
     xmlschema.XMLSchema(JPCOAR_XSD).validate(ET.tostring(root, encoding="unicode"))
+
+
+@pytest.mark.parametrize("key", ["creator", "contributor"])
+@pytest.mark.parametrize(
+    "affiliation",
+    [
+        {},
+        {"name_identifier": []},
+        {
+            "name_identifier": [
+                {"identifier_scheme": "ROR", "identifier": "https://ror.org/1"},
+                {"identifier_scheme": "ISNI", "identifier": "https://isni.org/2"},
+            ]
+        },
+    ],
+    ids=["none", "empty", "two"],
+)
+def test_affiliation_identifiers(key, affiliation):
+    """所属の識別子がない場合は所属の名称のみを、複数ある場合はすべての識別子の値を出力する"""
+    person = {
+        f"{key}_name": [{"name": "鳥座 太郎", "lang": "ja"}],
+        "affiliation": [
+            {**affiliation, "affiliation_name": [{"name": "鳥座大学", "lang": "ja"}]}
+        ],
+    }
+    root = ET.Element("root")
+    add = {"creator": jpcoar.add_creator, "contributor": jpcoar.add_contributor}[key]
+    add({key: [person]}, root)
+
+    element = root.find(f"jpcoar:{key}/jpcoar:affiliation", jpcoar.ns)
+    assert element is not None
+    assert [e.text for e in element.findall("jpcoar:affiliationName", jpcoar.ns)] == [
+        "鳥座大学"
+    ]
+    identifiers = [i["identifier"] for i in affiliation.get("name_identifier", [])]
+    elements = element.findall("jpcoar:nameIdentifier", jpcoar.ns)
+    assert [e.text for e in elements] == identifiers
+    assert [e.get("nameIdentifierURI") for e in elements] == identifiers
