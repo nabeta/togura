@@ -21,6 +21,7 @@ dependencies = [
     "pytest-cov>=7.0.0",
     "python-iso639>=2025.2.18",
     "resync>=2.0.1",
+    "rich>=14.0.0",
     "rocrate>=0.14.0",
     "ruamel-yaml>=0.18.15",
     "setuptools>=80.9.0",
