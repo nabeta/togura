@@ -151,8 +151,9 @@ def check_entry_files(root: Path, entry_ids: set[str] | None, report: Report) ->
                 continue
             label = f"{parent}/{entry_dir.name}"
             if not fixity.checksums_path(checksums_dir, entry_id).is_file():
-                # archive・trash の資料は、チェックサムを記録する前に移動したものがあるため警告しない
-                if parent == "work":
+                # archive・trash の資料は、チェックサムを記録する前に移動したものがあるため警告しない。
+                # メタデータのみの資料は、記録するファイルがないため警告しない
+                if parent == "work" and fixity.data_files(entry_dir):
                     report.warnings.append(
                         f"資料 {label} のチェックサムが記録されていません。generate コマンドを実行すると記録されます。"
                     )
