@@ -55,3 +55,28 @@ def test_identifier_starting_with_slash(tmp_path, current_dir):
     """識別子が / で始まる場合も、export_dir の中に保存する"""
     run_migrate(str(tmp_path / "export"), identifier="/1")
     assert (tmp_path / "export" / "1_Title" / "jpcoar20.yaml").is_file()
+
+
+@pytest.mark.parametrize(
+    ("identifier", "dir_name"),
+    [
+        ("00000001", "00000001_Title"),
+        ("../../outside", "outside_Title"),
+        ("1/../../../outside", "1-..-..-..-outside_Title"),
+        # Windowsではバックスラッシュもフォルダの区切りになる
+        ("..\\..\\outside", "outside_Title"),
+        ("2115/123", "2115-123_Title"),
+        # 隠しフォルダやコレクションのフォルダにしない
+        (".hidden", "hidden_Title"),
+        ("_1", "1_Title"),
+        ("..", "unknown_Title"),
+        ("", "unknown_Title"),
+    ],
+)
+def test_unsafe_identifier(tmp_path, current_dir, identifier, dir_name):
+    """識別子に / や .. が含まれる場合も、export_dir の直下に保存する"""
+    run_migrate(str(tmp_path / "export"), identifier=identifier)
+    assert sorted(os.listdir(tmp_path)) == ["current", "export"]
+    assert os.listdir(tmp_path / "export") == [dir_name]
+    assert (tmp_path / "export" / dir_name / "jpcoar20.yaml").is_file()
+    assert os.listdir(current_dir) == []

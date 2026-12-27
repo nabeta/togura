@@ -26,6 +26,8 @@ DOWNLOAD_TIMEOUT = httpx2.Timeout(60, connect=10)
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 # 資料のフォルダに保存しないファイル名（メタデータのファイルを上書きしないため）
 RESERVED_FILENAMES = {"jpcoar20.yaml"}
+# フォルダやファイルの名前に使用しない文字（フォルダの区切り、Windowsで使用できない文字、制御文字）
+UNSAFE_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 # OAI-PMHのリクエストやファイルのダウンロードに失敗した場合に再試行する回数の初期値
 DOWNLOAD_RETRIES = 3
 # 再試行までの待ち時間（秒）。1回目は2秒、2回目は4秒、3回目は8秒と倍にする
@@ -90,9 +92,11 @@ class DownloadSkipped(Exception):
 def download_filename(url: str) -> str:
     """URLのパスの最後の部分を、保存するファイル名とする
 
+    Windowsではバックスラッシュもフォルダの区切りになり、資料のフォルダの外に保存されてしまうため、
+    ファイル名に使用できない文字は _ に置き換える。
     空の名前、"." で始まる名前（隠しファイル・".."）、メタデータのファイル名は使用できない
     """
-    filename = urlparse(url).path.split("/")[-1]
+    filename = UNSAFE_NAME_CHARS.sub("_", urlparse(url).path.split("/")[-1])
     if not filename or filename.startswith(".") or filename in RESERVED_FILENAMES:
         raise DownloadError(
             f"URLから保存するファイル名 {filename!r} を決められません", retryable=False
@@ -274,6 +278,17 @@ def is_cc_licensed(rights: list[dict] | None) -> bool:
     )
 
 
+def dir_identifier(identifier: str) -> str:
+    """資料のフォルダ名に使用するため、移行元の識別子の使用できない文字を - に置き換える
+
+    識別子に / や .. が含まれていても、資料のフォルダを export_dir の直下に作成するため。
+    _ は登録番号の区切りになるため、置き換えには使用しない。先頭の . と _ は、隠しフォルダや
+    コレクションのフォルダにならないように取り除く
+    """
+    name = UNSAFE_NAME_CHARS.sub("-", identifier)
+    return name.lstrip("-._ ") or "unknown"
+
+
 def harvest_records(base_url: str, timeout: float, retries: int, **query):
     """OAI-PMHの ListRecords で取得した資料を順に返す
 
@@ -437,15 +452,15 @@ def migrate(
                 scheme = name_identifier.get("nameIdentifierScheme")
                 if scheme == "e-Rad":
                     scheme = "e-Rad_Researcher"
-                identifier = (
+                holder_identifier = (
                     name_identifier.get("nameIdentifierURI")
                     or (name_identifier.text or "").strip()
                 )
                 # 値のない識別子は出力しない
-                if not identifier:
+                if not holder_identifier:
                     continue
                 name_identifiers.append(
-                    {"identifier_scheme": scheme, "identifier": identifier}
+                    {"identifier_scheme": scheme, "identifier": holder_identifier}
                 )
 
             # 権利者名
@@ -1515,7 +1530,9 @@ def migrate(
             ).strip()
 
         # export_dir が絶対パスの場合、os.path.join は "." を無視する
-        dir_name = f"{os.path.join('.', export_dir)}/{identifier}_{title}"
+        dir_name = (
+            f"{os.path.join('.', export_dir)}/{dir_identifier(identifier)}_{title}"
+        )
         os.makedirs(dir_name, exist_ok=True)
 
         # ファイルのダウンロード
