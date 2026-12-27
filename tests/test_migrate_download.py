@@ -507,8 +507,8 @@ def test_migrate_command_retries_option(monkeypatch):
     assert CliRunner().invoke(app, args).exit_code == 0
     assert CliRunner().invoke(app, [*args, "--retries", "0"]).exit_code == 0
     assert calls == [
-        {"retries": 3, "cc_only": False, "timeout": 120},
-        {"retries": 0, "cc_only": False, "timeout": 120},
+        {"retries": 3, "cc_only": False, "timeout": 120, "force_download": False},
+        {"retries": 0, "cc_only": False, "timeout": 120, "force_download": False},
     ]
     result = CliRunner().invoke(app, [*args, "--retries", "-1"])
     assert result.exit_code != 0
@@ -604,7 +604,9 @@ def test_migrate_command_cc_only_option(monkeypatch):
     )
     args = ["migrate", "--base-url", "https://repo.example.jp/oai", "--export-dir", "x"]
     assert CliRunner().invoke(app, [*args, "--cc-only"]).exit_code == 0
-    assert calls == [{"retries": 3, "cc_only": True, "timeout": 120}]
+    assert calls == [
+        {"retries": 3, "cc_only": True, "timeout": 120, "force_download": False}
+    ]
 
 
 def test_no_retry_for_invalid_url(tmp_path, get):
