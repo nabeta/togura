@@ -12,7 +12,7 @@ Togura (「極めてシンプルな機関リポジトリ」) is a Python CLI bui
 uv sync
 ```
 
-The project uses `uv` (`uv.lock`, `.python-version`). There is no `dev` extra; `ruff` is not a project dependency, so run it with `uvx`.
+The project uses `uv` (`uv.lock`, `.python-version`). `ruff`, `ty` and `types-lxml` are in the `dev` dependency group, which `uv sync` installs by default.
 
 ## Commands
 
@@ -21,8 +21,13 @@ The project uses `uv` (`uv.lock`, `.python-version`). There is no `dev` extra; `
 | Run CLI | `uv run togura` |
 | Run tests | `uv run pytest` |
 | Run single test | `uv run pytest tests/test_migrate.py::test_whole_document_matches_sample` |
-| Lint | `uvx ruff check .` |
-| Format | `uvx ruff format .` |
+| Lint | `uv run ruff check .` |
+| Format | `uv run ruff format .` |
+| Type check (also run in CI) | `uv run ty check src tests/*.py` |
+
+## Code navigation
+
+Prefer the LSP tool (`ty` server, from the `astral` plugin) over grep for Python symbols: definitions, references, types and call hierarchies. Use grep for plain text, YAML keys and non-Python files, or if LSP is unavailable.
 
 ## Architecture
 
