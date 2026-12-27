@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
@@ -829,13 +830,13 @@ def migrate(
                 # https://schema.irdb.nii.ac.jp/ja/schema/2.0/22-.1
                 if geo_location.find("./datacite:geoLocationPoint", ns) is not None:
                     d["geo_location_point"] = {
-                        "point_longitude": to_float(
+                        "point_longitude": to_coordinate(
                             geo_location.findtext(
                                 "./datacite:geoLocationPoint/datacite:pointLongitude",
                                 namespaces=ns,
                             )
                         ),
-                        "point_latitude": to_float(
+                        "point_latitude": to_coordinate(
                             geo_location.findtext(
                                 "./datacite:geoLocationPoint/datacite:pointLatitude",
                                 namespaces=ns,
@@ -847,25 +848,25 @@ def migrate(
                 # https://schema.irdb.nii.ac.jp/ja/schema/2.0/22-.2
                 if geo_location.find("./datacite:geoLocationBox", ns) is not None:
                     d["geo_location_box"] = {
-                        "west_bound_longitude": to_float(
+                        "west_bound_longitude": to_coordinate(
                             geo_location.findtext(
                                 "./datacite:geoLocationBox/datacite:westBoundLongitude",
                                 namespaces=ns,
                             )
                         ),
-                        "east_bound_longitude": to_float(
+                        "east_bound_longitude": to_coordinate(
                             geo_location.findtext(
                                 "./datacite:geoLocationBox/datacite:eastBoundLongitude",
                                 namespaces=ns,
                             )
                         ),
-                        "south_bound_latitude": to_float(
+                        "south_bound_latitude": to_coordinate(
                             geo_location.findtext(
                                 "./datacite:geoLocationBox/datacite:southBoundLatitude",
                                 namespaces=ns,
                             )
                         ),
-                        "north_bound_latitude": to_float(
+                        "north_bound_latitude": to_coordinate(
                             geo_location.findtext(
                                 "./datacite:geoLocationBox/datacite:northBoundLatitude",
                                 namespaces=ns,
@@ -1671,10 +1672,23 @@ def migrate(
     return problems
 
 
-def to_float(value):
-    if value is None or value == "":
+def to_coordinate(value: str | None) -> float | str | None:
+    """緯度・経度を数値に変換する
+
+    「139度41分」のような数値ではない値を登録しているリポジトリがあるため、
+    変換できない場合は元の文字列をそのまま返す。
+    """
+    if value is None or not value.strip():
         return None
-    return float(value)
+    try:
+        number = float(value)
+    except ValueError:
+        number = None
+    # "nan" や "inf" はfloatに変換できるが、緯度・経度の数値ではない
+    if number is None or not math.isfinite(number):
+        logger.warning(f"緯度・経度が数値ではありません: {value}")
+        return value
+    return number
 
 
 def add_creator(record, ns):
