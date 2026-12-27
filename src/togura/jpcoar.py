@@ -1102,10 +1102,10 @@ def add_conference(entry, root):
         # 会議名
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35-.1
         if d.get("conference_name"):
-            conference_name = ET.SubElement(
-                conference, qname("jpcoar", "conferenceName")
-            )
             for d_name in d["conference_name"]:
+                conference_name = ET.SubElement(
+                    conference, qname("jpcoar", "conferenceName")
+                )
                 conference_name.text = d_name["conference_name"]
                 if d_name.get("lang") is not None:
                     conference_name.set("xml:lang", d_name["lang"])
