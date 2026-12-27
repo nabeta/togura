@@ -538,27 +538,24 @@ def generate(entry, base_url):
     # 34 学位授与機関
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/34
     if entry.get("degree_grantor"):
-        degree_grantor = ET.SubElement(root, qname("jpcoar", "degreeGrantor"))
         for d in entry["degree_grantor"]:
-            if d.get("name_identifier"):
-                for i in d["name_identifier"]:
-                    for i in d["name_identifier"]:
-                        name_identifier = ET.SubElement(
-                            degree_grantor, qname("jpcoar", "nameIdentifier")
-                        )
-                        if i.get("name_identifier_scheme"):
-                            name_identifier.set(
-                                "nameIdentifierScheme", i["name_identifier_scheme"]
-                            )
-                        name_identifier.text = i["identifier"]
-            if d.get("degree_grantor_name"):
-                for i in d["degree_grantor_name"]:
-                    degree_grantor_name = ET.SubElement(
-                        degree_grantor, qname("jpcoar", "degreeGrantorName")
+            degree_grantor = ET.SubElement(root, qname("jpcoar", "degreeGrantor"))
+            for d_identifier in d.get("name_identifier") or []:
+                name_identifier = ET.SubElement(
+                    degree_grantor, qname("jpcoar", "nameIdentifier")
+                )
+                if d_identifier.get("name_identifier_scheme"):
+                    name_identifier.set(
+                        "nameIdentifierScheme", d_identifier["name_identifier_scheme"]
                     )
-                    degree_grantor_name.text = i["name"]
-                    if i.get("lang") is not None:
-                        degree_grantor_name.set("xml:lang", i["lang"])
+                name_identifier.text = d_identifier["identifier"]
+            for d_name in d.get("degree_grantor_name") or []:
+                degree_grantor_name = ET.SubElement(
+                    degree_grantor, qname("jpcoar", "degreeGrantorName")
+                )
+                degree_grantor_name.text = d_name["name"]
+                if d_name.get("lang") is not None:
+                    degree_grantor_name.set("xml:lang", d_name["lang"])
 
     # 35 会議記述
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35

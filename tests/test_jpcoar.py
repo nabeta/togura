@@ -241,6 +241,43 @@ def test_generate_jpcoar_publisher_optional_items(jpcoar_publisher):
     assert len(publisher) == sum(len(v) for v in jpcoar_publisher.values())
 
 
+def test_generate_degree_grantors():
+    """学位授与機関ごとに要素を作成し、識別子と名称を重複せずに出力する"""
+    entry = {
+        "id": 1,
+        "title": [{"title": "題名"}],
+        "type": "doctoral thesis",
+        "degree_grantor": [
+            {
+                "name_identifier": [
+                    {"name_identifier_scheme": "kakenhi", "identifier": "12345"},
+                    {
+                        "name_identifier_scheme": "ROR",
+                        "identifier": "https://ror.org/1",
+                    },
+                ],
+                "degree_grantor_name": [
+                    {"name": "鳥座大学", "lang": "ja"},
+                    {"name": "Togura University", "lang": "en"},
+                ],
+            },
+            {"degree_grantor_name": [{"name": "別の大学"}]},
+        ],
+    }
+    root = jpcoar.generate(entry, "https://example.com/")
+    grantors = root.findall("jpcoar:degreeGrantor", jpcoar.ns)
+    identifiers = [g.findall("jpcoar:nameIdentifier", jpcoar.ns) for g in grantors]
+    assert [
+        [(e.get("nameIdentifierScheme"), e.text) for e in elements]
+        for elements in identifiers
+    ] == [[("kakenhi", "12345"), ("ROR", "https://ror.org/1")], []]
+    names = [g.findall("jpcoar:degreeGrantorName", jpcoar.ns) for g in grantors]
+    assert [[(e.get("xml:lang"), e.text) for e in elements] for elements in names] == [
+        [("ja", "鳥座大学"), ("en", "Togura University")],
+        [(None, "別の大学")],
+    ]
+
+
 def test_generate_geo_location_point():
     """位置情報（点）の数値の経度・緯度が出力される"""
     entry = {
