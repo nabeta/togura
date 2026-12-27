@@ -548,6 +548,10 @@ def generate(entry, base_url):
                     name_identifier.set(
                         "nameIdentifierScheme", d_identifier["name_identifier_scheme"]
                     )
+                if d_identifier.get("name_identifier_uri"):
+                    name_identifier.set(
+                        "nameIdentifierURI", d_identifier["name_identifier_uri"]
+                    )
                 name_identifier.text = d_identifier["identifier"]
             for d_name in d.get("degree_grantor_name") or []:
                 degree_grantor_name = ET.SubElement(

@@ -1279,14 +1279,31 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "identifier"
+                "identifier",
+                "name_identifier_scheme"
               ],
               "properties": {
                 "name_identifier_scheme": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "e-Rad_Researcher",
+                    "NRID",
+                    "ORCID",
+                    "ISNI",
+                    "VIAF",
+                    "AID",
+                    "kakenhi",
+                    "Ringgold",
+                    "GRID",
+                    "ROR"
+                  ]
                 },
                 "identifier": {
                   "type": "string"
+                },
+                "name_identifier_uri": {
+                  "type": "string",
+                  "format": "uri"
                 }
               }
             }

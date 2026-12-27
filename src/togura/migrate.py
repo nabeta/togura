@@ -1003,11 +1003,15 @@ def migrate(
                     for degree_grantor_identifier in degree_grantor.findall(
                         "./jpcoar:nameIdentifier", ns
                     ):
-                        d = {"identifier": degree_grantor_identifier.text}
+                        uri = degree_grantor_identifier.get("nameIdentifierURI")
+                        text = (degree_grantor_identifier.text or "").strip()
+                        d = {"identifier": text or uri}
                         if degree_grantor_identifier.get("nameIdentifierScheme"):
                             d["name_identifier_scheme"] = degree_grantor_identifier.get(
                                 "nameIdentifierScheme"
                             )
+                        if uri:
+                            d["name_identifier_uri"] = uri
                         degree_grantor_identifiers.append(d)
 
                 # 学位授与機関名
