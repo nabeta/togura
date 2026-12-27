@@ -1097,8 +1097,9 @@ def add_funding_reference(entry, root):
 
 
 def add_conference(entry, root):
-    conference = ET.SubElement(root, qname("jpcoar", "conference"))
+    """会議記述をメタデータに追加する"""
     for d in entry["conference"]:
+        conference = ET.SubElement(root, qname("jpcoar", "conference"))
         # 会議名
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35-.1
         if d.get("conference_name"):
