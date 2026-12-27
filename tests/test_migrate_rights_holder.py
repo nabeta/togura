@@ -92,6 +92,22 @@ def test_migrate_rights_holders(tmp_path, monkeypatch):
     ]
 
 
+def test_migrate_rights_holder_does_not_change_dir_name(tmp_path, monkeypatch):
+    """権利者識別子ではなく、資料の識別子をフォルダ名に使用する"""
+    migrate_entry(
+        tmp_path,
+        monkeypatch,
+        """
+        <jpcoar:rightsHolder>
+          <jpcoar:nameIdentifier nameIdentifierScheme="ROR"
+            nameIdentifierURI="../../outside">057zh3y96</jpcoar:nameIdentifier>
+        </jpcoar:rightsHolder>
+        """,
+    )
+    [path] = (tmp_path / "export").iterdir()
+    assert path.name == "00000001_権利者情報のテスト"
+
+
 def test_migrate_first_rights_holder_without_identifier(tmp_path, monkeypatch):
     """最初の権利者に識別子がなくてもエラーにならない"""
     entry = migrate_entry(

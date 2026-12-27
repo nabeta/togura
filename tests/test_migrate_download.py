@@ -2,6 +2,7 @@
 
 import os
 import stat
+from pathlib import PureWindowsPath
 from unittest.mock import MagicMock, patch
 
 import httpx2
@@ -106,6 +107,29 @@ def test_download_file_uses_url_path_as_filename(tmp_path, get):
     get.return_value = FakeResponse([DATA])
     path = migrate.download_file(CLIENT, f"{FILE_URL}?download=1", str(tmp_path))
     assert path == str(tmp_path / "fulltext.pdf")
+
+
+@pytest.mark.parametrize(
+    ("name", "filename"),
+    [
+        # Windowsではバックスラッシュもフォルダの区切りになる
+        ("a\\..\\..\\..\\evil.bat", "a_.._.._.._evil.bat"),
+        ("..\\evil.bat", None),
+        ("C:\\evil.bat", "C__evil.bat"),
+        ("fulltext.pdf:stream", "fulltext.pdf_stream"),
+        ("a%5C..%5Cb.pdf", "a%5C..%5Cb.pdf"),
+        ("論文 (1).pdf", "論文 (1).pdf"),
+    ],
+)
+def test_download_filename_replaces_unsafe_characters(name, filename):
+    """OSに関わらず、フォルダの区切りやWindowsで使用できない文字をファイル名に含めない"""
+    url = f"https://repo.example.jp/files/1/{name}"
+    if filename is None:
+        with pytest.raises(migrate.DownloadError, match="ファイル名"):
+            migrate.download_filename(url)
+    else:
+        assert migrate.download_filename(url) == filename
+        assert PureWindowsPath(filename).name == filename
 
 
 def test_download_file_too_short(tmp_path, get):
