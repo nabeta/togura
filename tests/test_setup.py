@@ -334,3 +334,70 @@ def test_setup_does_not_update_templates_by_default(tmp_path, monkeypatch):
     result = runner.invoke(app, ["setup", "--skip-config"])
     assert result.exit_code == 0, result.output
     assert index.read_text(encoding="utf-8") == "edited"
+
+
+# --- --update-schema ---
+
+
+def test_setup_update_schema(tmp_path, monkeypatch):
+    """古い定義ファイルをバックアップして更新し、ほかのファイルは変更しない"""
+    monkeypatch.chdir(tmp_path)
+    run_setup()
+    schema = tmp_path / "schema" / "jpcoar.json"
+    (tmp_path / "schema" / "article.xsd").write_bytes(b"xsd")
+    (tmp_path / "templates" / "index.j2").write_bytes(b"my index")
+    before = snapshot(tmp_path)
+
+    # 繰り返し更新しても、以前のバックアップを上書きしない
+    for content in [b"old1", b"old2"]:
+        schema.write_bytes(content)
+        with patch("builtins.input", side_effect=AssertionError):
+            result = runner.invoke(app, ["setup", "--update-schema"])
+        assert result.exit_code == 0, result.output
+        assert "定義ファイル（schema/jpcoar.json）を更新しました" in result.output
+
+    backups = sorted((tmp_path / "schema_backup").glob("*/jpcoar.json"))
+    assert [p.read_bytes() for p in backups] == [b"old1", b"old2"]
+    assert {
+        name: content
+        for name, content in snapshot(tmp_path).items()
+        if not name.startswith("schema_backup/")
+    } == before
+
+
+def test_setup_update_schema_up_to_date(tmp_path, monkeypatch):
+    """最新の場合は、バックアップを作成しない"""
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["setup", "repo", "--skip-config"])
+    before = snapshot(tmp_path)
+    result = runner.invoke(app, ["setup", "repo", "--update-schema"])
+    assert result.exit_code == 0, result.output
+    assert "定義ファイルは最新です" in result.output
+    assert snapshot(tmp_path) == before
+    assert not (tmp_path / "repo" / "schema_backup").exists()
+
+
+def test_setup_update_templates_and_schema(tmp_path, monkeypatch):
+    """テンプレートと定義ファイルを同時に更新できる"""
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["setup", "--skip-config"])
+    before = snapshot(tmp_path)
+    (tmp_path / "templates" / "index.j2").write_bytes(b"old")
+    (tmp_path / "schema" / "jpcoar.json").write_bytes(b"old")
+    result = runner.invoke(app, ["setup", "--update-templates", "--update-schema"])
+    assert result.exit_code == 0, result.output
+    after = snapshot(tmp_path)
+    assert {name: after[name] for name in before} == before
+    assert (tmp_path / "templates_backup").is_dir()
+    assert (tmp_path / "schema_backup").is_dir()
+
+
+def test_setup_does_not_update_schema_by_default(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["setup", "--skip-config"])
+    schema = tmp_path / "schema" / "jpcoar.json"
+    schema.write_text("edited", encoding="utf-8")
+    for option in ["--skip-config", "--update-templates"]:
+        result = runner.invoke(app, ["setup", option])
+        assert result.exit_code == 0, result.output
+        assert schema.read_text(encoding="utf-8") == "edited"

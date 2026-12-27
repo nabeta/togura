@@ -320,6 +320,18 @@ togura setup --update-templates
 
 更新が完了したら、`togura generate`コマンドを実行して、公開用のファイルに反映させてください。
 
+### メタデータの定義ファイルの更新
+
+VSCodeでのメタデータの入力補完とチェックには、Toguraのフォルダの`schema/jpcoar.json`ファイルを使用しています。Toguraを新しいバージョンに更新しても、このファイルは自動的には更新されません。更新するには、以下のコマンドを実行します。
+
+```sh
+togura setup --update-schema
+```
+
+- 更新前のファイルは、`schema_backup`フォルダの中の、実行した日時のフォルダに保存されます。内容が最新のものと同じ場合は、何も変更しません。
+- 更新後は、これまでVSCodeで誤りが表示されなかったメタデータに、誤りが表示されることがあります。
+- 出力チェックに使用するJPCOARスキーマとJaLCのXSDは更新しません。「[JPCOARスキーマ・JaLC XMLファイルの出力チェック](#jpcoarスキーマjalc-xmlファイルの出力チェック)」を参照して、ファイルをダウンロードし直してください。
+
 ### ロゴの変更
 
 ロゴのファイルは`templates/images/logo.png`に保存されています。ロゴを変更するには、このファイルを新しいファイルで上書きしてください。  
@@ -609,7 +621,7 @@ togura verify --dir D:\togura-backup
 
 ```sh
 uv tool upgrade togura
-togura setup --update-templates
+togura setup --update-templates --update-schema
 ```
 
 テンプレートを編集していた場合、編集内容は更新後のテンプレートに引き継がれません。更新前のテンプレートは`templates_backup`フォルダに保存されますので、「[テンプレートの更新](#テンプレートの更新)」を参照して、編集内容を反映し直してください。
@@ -624,9 +636,9 @@ Toguraで使用するAPIキー（CiNii ResearchやOpenAlex）やMiradorのURLの
     ```sh
     uv tool install togura
     ```
-1. 以下のコマンドで、テンプレートファイルを更新します。
+1. 以下のコマンドで、テンプレートファイルとメタデータの定義ファイルを更新します。
     ```sh
-    togura setup --update-templates
+    togura setup --update-templates --update-schema
     ```
 1. Toguraのフォルダの中にある`.venv`フォルダを削除します。macOSのFinderで表示されない場合は、`Command`+`Shift`+`.`（ピリオド）キーを押すと表示されます。
     - **`.venv`以外のフォルダは削除しないでください。**
