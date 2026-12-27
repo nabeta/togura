@@ -26,6 +26,7 @@ def test_generate_image_files_only(tmp_path):
 
     path = iiif.generate(data_dir, output_dir, ENTRY, BASE_URL)
 
+    assert path is not None
     assert path == output_dir / "1" / iiif.MANIFEST_FILENAME
     manifest = json.loads(path.read_text(encoding="utf-8"))
     assert manifest["@context"] == iiif.PRESENTATION_CONTEXT

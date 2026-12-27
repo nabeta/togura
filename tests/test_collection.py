@@ -383,10 +383,10 @@ def test_sitemap(project):
     (project / "public/collections/kiyo/index2.html").write_text("")
     assert generate().exit_code == 0
     root = ET.parse(project / "public/sitemap.xml").getroot()
-    locs = [
-        loc.text.removeprefix(f"{BASE_URL}/")
-        for loc in root.iter(f"{{{sitemap.SITEMAP_NS}}}loc")
-    ]
+    locs = []
+    for loc in root.iter(f"{{{sitemap.SITEMAP_NS}}}loc"):
+        assert loc.text is not None
+        locs.append(loc.text.removeprefix(f"{BASE_URL}/"))
     assert locs == [
         "",
         "index1.html",

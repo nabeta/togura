@@ -41,18 +41,18 @@ class FakeResponse:
         return self.data
 
 
-def fake_get(responses):
+class FakeGet:
     """URLに対応するレスポンスを返す requests.get の代わり"""
-    calls = []
 
-    def get(url, params=None, headers=None, timeout=None):
-        calls.append((url, timeout))
-        get.params.append(params)
-        return responses[url]
+    def __init__(self, responses):
+        self.responses = responses
+        self.calls = []
+        self.params = []
 
-    get.calls = calls
-    get.params = []
-    return get
+    def __call__(self, url, params=None, headers=None, timeout=None):
+        self.calls.append((url, timeout))
+        self.params.append(params)
+        return self.responses[url]
 
 
 class FakeQuery:
@@ -119,7 +119,7 @@ def test_orcid_works_all_pages(fake_works):
 
 
 def test_researchmap_works(monkeypatch):
-    get = fake_get(
+    get = FakeGet(
         {
             "https://api.researchmap.jp/tanabe": FakeResponse(
                 {
@@ -156,7 +156,7 @@ def test_researchmap_works_error(monkeypatch, response):
     monkeypatch.setattr(
         requests,
         "get",
-        fake_get({"https://api.researchmap.jp/missing": response}),
+        FakeGet({"https://api.researchmap.jp/missing": response}),
     )
     assert researchmap.researchmap_works("https://researchmap.jp/missing") == []
 
@@ -228,7 +228,7 @@ def test_fetch_openalex_work(fake_works):
 
 def test_fetch_cinii_work(monkeypatch):
     url = "https://ci.nii.ac.jp/naid/110000001"
-    get = fake_get(
+    get = FakeGet(
         {
             f"{url}.json": FakeResponse(
                 {
@@ -255,7 +255,7 @@ def test_fetch_cinii_work(monkeypatch):
 def test_fetch_cinii_work_partial(monkeypatch, response):
     """出版日がない場合や取得できない場合も、URLを記入した行を返す"""
     url = "https://ci.nii.ac.jp/naid/110000002"
-    monkeypatch.setattr(requests, "get", fake_get({f"{url}.json": response}))
+    monkeypatch.setattr(requests, "get", FakeGet({f"{url}.json": response}))
     row = importer.fetch_work(url)
     assert row["url"] == url
     assert row["publication_year"] is None
@@ -267,7 +267,7 @@ def test_fetch_cinii_work_blocked(monkeypatch, caplog):
     response = FakeResponse(
         status_code=202, headers={"x-amzn-waf-action": "challenge"}, text=""
     )
-    monkeypatch.setattr(requests, "get", fake_get({f"{url}.json": response}))
+    monkeypatch.setattr(requests, "get", FakeGet({f"{url}.json": response}))
     assert importer.fetch_work(url) == importer.work_row(url)
     assert "CiNii Researchがアクセスを制限しているため" in caplog.text
 
@@ -506,7 +506,7 @@ def test_fetch_cinii_work_api_key(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     url = "https://ci.nii.ac.jp/naid/110000001"
-    get = fake_get({f"{url}.json": FakeResponse({"dc:title": [{"@value": "論文C"}]})})
+    get = FakeGet({f"{url}.json": FakeResponse({"dc:title": [{"@value": "論文C"}]})})
     monkeypatch.setattr(requests, "get", get)
     importer.fetch_work(url)
     assert get.params == [{"appid": "secret-key"}]
@@ -516,7 +516,7 @@ def test_fetch_cinii_work_without_api_key(monkeypatch, tmp_path):
     """APIキーがなければ appid は付けない（config.yaml がない場合も）"""
     monkeypatch.chdir(tmp_path)
     url = "https://ci.nii.ac.jp/naid/110000001"
-    get = fake_get({f"{url}.json": FakeResponse({"dc:title": [{"@value": "論文C"}]})})
+    get = FakeGet({f"{url}.json": FakeResponse({"dc:title": [{"@value": "論文C"}]})})
     monkeypatch.setattr(requests, "get", get)
     importer.fetch_work(url)
     assert get.params == [None]

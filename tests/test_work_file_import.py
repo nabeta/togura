@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 import requests
 from pyalex.api import QueryError
+from requests.adapters import HTTPAdapter
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
@@ -512,7 +513,7 @@ def test_openalex_responses(monkeypatch, status_code, body, expected):
         response.request, response.url = request, request.url
         return response
 
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+    monkeypatch.setattr(HTTPAdapter, "send", send)
     doi_url = "https://doi.org/10.5555/a"
     if isinstance(expected, type):
         with pytest.raises(expected) as e:
@@ -543,7 +544,7 @@ def test_openalex_paginate_timeout(monkeypatch):
         response.request, response.url = request, request.url
         return response
 
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+    monkeypatch.setattr(HTTPAdapter, "send", send)
     assert openalex.orcid_works("https://orcid.org/0000-0002-9986-7223") == [
         "https://doi.org/10.5555/1",
         "https://doi.org/10.5555/2",

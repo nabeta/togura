@@ -233,7 +233,7 @@ def web_server(project, tmp_path):
     shutil.copytree(project / "public", document_root)
 
     class Handler(http.server.SimpleHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     server = http.server.ThreadingHTTPServer(

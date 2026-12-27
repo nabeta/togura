@@ -13,14 +13,27 @@ DATA = b"%PDF-1.7 " + bytes(range(256)) * 10
 JPCOAR = "https://github.com/JPCOAR/schema/blob/master/2.0/"
 
 
+class Server(ThreadingHTTPServer):
+    """接続の数とリクエストの内容を記録するサーバ"""
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.connections = 0
+        self.requests: list[tuple[str, str | None]] = []
+        self.drop = False
+        self.url = f"http://127.0.0.1:{self.server_port}"
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def setup(self):
         super().setup()
+        assert isinstance(self.server, Server)
         self.server.connections += 1
 
     def do_GET(self):
+        assert isinstance(self.server, Server)
         self.server.requests.append((self.path, self.headers.get("Cookie")))
         redirect = self.path.startswith("/files/")
         body = b"" if redirect else DATA
@@ -35,7 +48,7 @@ class Handler(BaseHTTPRequestHandler):
             # Connection: close ヘッダを送信せずに切断する
             self.close_connection = True
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
 
@@ -43,11 +56,7 @@ class Handler(BaseHTTPRequestHandler):
 def server(monkeypatch):
     # プロキシが設定された環境でも、ローカルのサーバに直接接続する
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        server.connections = 0
-        server.requests = []
-        server.drop = False
-        server.url = f"http://127.0.0.1:{server.server_port}"
+    with Server() as server:
         threading.Thread(
             target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
         ).start()

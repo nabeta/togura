@@ -104,6 +104,12 @@ def test_checksums_file_works_with_sha256sum(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def later_mtime(checksum):
+    """記録されている更新日時の1秒後"""
+    assert checksum.mtime_ns is not None
+    return checksum.mtime_ns + 10**9
+
+
 def test_check_entry(tmp_path):
     entry_dir = tmp_path / "1_entry"
     entry_dir.mkdir()
@@ -125,10 +131,10 @@ def test_check_entry(tmp_path):
     fixity.write_checksums(fixity.checksums_path(checksums_dir, "1"), records)
 
     # 内容は同じで、更新日時のみ変わった
-    set_mtime(entry_dir / "touched.pdf", records["touched.pdf"].mtime_ns + 10**9)
+    set_mtime(entry_dir / "touched.pdf", later_mtime(records["touched.pdf"]))
     # 内容と更新日時が変わった（置き換え）
     (entry_dir / "replaced.pdf").write_bytes(b"new version")
-    set_mtime(entry_dir / "replaced.pdf", records["replaced.pdf"].mtime_ns + 10**9)
+    set_mtime(entry_dir / "replaced.pdf", later_mtime(records["replaced.pdf"]))
     # 内容のみ変わり、更新日時は変わっていない（破損）
     corrupt(entry_dir / "corrupted.pdf")
     # 内容が変わり、記録に更新日時がない

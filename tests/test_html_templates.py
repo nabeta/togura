@@ -5,6 +5,7 @@ import re
 import shutil
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from ruamel.yaml import YAML
@@ -54,7 +55,7 @@ class TreeBuilder(HTMLParser):
     def __init__(self):
         super().__init__()
         self.root = Node("#document")
-        self.current = self.root
+        self.current: Node = self.root
 
     def handle_starttag(self, tag, attrs):
         node = Node(tag, attrs, self.current)
@@ -66,7 +67,9 @@ class TreeBuilder(HTMLParser):
         assert self.current.tag == tag, (
             f"</{tag}> が <{self.current.tag}> を閉じようとしています"
         )
-        self.current = self.current.parent
+        parent = self.current.parent
+        assert parent is not None
+        self.current = parent
 
     def handle_data(self, data):
         self.current.children.append(data)
@@ -86,7 +89,7 @@ def parse(source):
 def env():
     # generate コマンドと同じ設定（自動エスケープなど）の環境を使う
     env = html.create_environment(TEMPLATE_DIR)
-    env.globals["now"] = NOW
+    cast(dict[str, Any], env.globals)["now"] = NOW
     return env
 
 
