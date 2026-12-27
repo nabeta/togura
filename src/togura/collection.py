@@ -17,13 +17,13 @@ from ruamel.yaml import YAML, YAMLError
 
 COLLECTION_PREFIX = "_"
 # コレクションのフォルダに保存する、コレクションのタイトルと説明のファイル
-COLLECTION_FILENAME = "collection.yml"
+COLLECTION_FILENAME = "collection.yaml"
 # 公開用のフォルダの、コレクションのフォルダを保存するフォルダ
 COLLECTIONS_DIR = "collections"
 
 
 class CollectionFileError(ValueError):
-    """collection.yml の内容が正しくない場合のエラー"""
+    """collection.yaml の内容が正しくない場合のエラー"""
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,7 @@ def walk(root: Path) -> list[Path]:
     """フォルダの中のコレクション・資料のフォルダ・ファイルの一覧
 
     コレクションの中もたどるが、資料のフォルダの中はたどらない。名前が . で始まるものと、
-    コレクションの collection.yml は除く
+    コレクションの collection.yaml は除く
     """
     paths = []
     for path in sorted(root.iterdir()):
@@ -77,7 +77,7 @@ def public_name(path: Path) -> str:
 
 
 def load_info(path: Path) -> CollectionInfo:
-    """コレクションのフォルダの collection.yml から、タイトル（title）と説明（description）を読み込む
+    """コレクションのフォルダの collection.yaml から、タイトル（title）と説明（description）を読み込む
 
     ファイルや項目がない場合は、空の辞書とする
     """

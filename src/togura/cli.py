@@ -400,7 +400,7 @@ def check_symlinks(paths: list[Path]) -> list[str]:
 
 
 def check_collections(collections: list[Path]) -> list[str]:
-    """コレクションのフォルダの名前と collection.yml を確認し、エラーの一覧を返す"""
+    """コレクションのフォルダの名前と collection.yaml を確認し、エラーの一覧を返す"""
     errors = []
     for path in collections:
         name = collection.public_name(path)

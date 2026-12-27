@@ -399,7 +399,7 @@ def test_sitemap(project):
 
 
 def write_collection_file(directory: Path, text: str, encoding="utf-8") -> Path:
-    path = directory / "collection.yml"
+    path = directory / "collection.yaml"
     path.write_text(text, encoding=encoding)
     return path
 
@@ -413,7 +413,7 @@ def texts(page, xpath):
 
 
 def test_collection_sample(empty_project):
-    """サンプルの collection.yml のタイトルと説明を、コレクションの一覧ページに表示する"""
+    """サンプルの collection.yaml のタイトルと説明を、コレクションの一覧ページに表示する"""
     shutil.copytree(
         empty_project / "samples/_test_collection",
         empty_project / "work/_test_collection",
@@ -446,12 +446,12 @@ def test_collection_title_and_description(project):
         ("ja", "紀要の説明です。\n<b>年1回</b>発行しています。")
     ]
 
-    # collection.yml のないコレクションでは、フォルダ名を表示する
+    # collection.yaml のないコレクションでは、フォルダ名を表示する
     page = collection_page(project, "kiyo/vol1/index.html")
     assert texts(page, "//h1") == [(None, "vol1")]
     assert texts(page, "//p[@lang]") == []
-    # collection.yml は公開用のフォルダにコピーしない
-    assert list((project / "public").rglob("collection.yml")) == []
+    # collection.yaml は公開用のフォルダにコピーしない
+    assert list((project / "public").rglob("collection.yaml")) == []
 
 
 def test_collection_title_in_links(project):
@@ -509,20 +509,20 @@ def test_load_collection_info(tmp_path, text, titles, descriptions):
     ],
 )
 def test_invalid_collection_file(project, text, encoding, message):
-    """collection.yml が正しくなければ、ファイルを出力する前にエラーを表示して終了する"""
+    """collection.yaml が正しくなければ、ファイルを出力する前にエラーを表示して終了する"""
     path = write_collection_file(project / "work/_kiyo/_vol1", text, encoding)
     result = generate()
     assert result.exit_code == 1
     assert isinstance(result.exception, SystemExit)
-    assert "エラー: コレクションの collection.yml の" in result.output
+    assert "エラー: コレクションの collection.yaml の" in result.output
     assert message in result.output
     assert str(path) in result.output
     assert not (project / "public/1").exists()
 
 
 def test_collection_file_outside_collection(project):
-    """コレクションではない work フォルダの直下の collection.yml は、ほかのファイルと同じくエラーにする"""
+    """コレクションではない work フォルダの直下の collection.yaml は、ほかのファイルと同じくエラーにする"""
     write_collection_file(project / "work", "title: 紀要\n")
     result = generate()
     assert result.exit_code == 1
-    assert "work フォルダにファイル collection.yml があります" in result.output
+    assert "work フォルダにファイル collection.yaml があります" in result.output
