@@ -1,8 +1,8 @@
 import re
 import shutil
 import sys
+import traceback
 import xml.etree.ElementTree as ET
-from collections import Counter
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -281,50 +281,48 @@ def setup(
     typer.echo(f"Toguraの初期設定が完了しました。設定ファイル: {config_path}")
 
 
-def check_work_files(paths: list[Path], data_dir: Path) -> None:
-    """work フォルダとコレクションのフォルダにフォルダ以外のファイルがあれば、エラーを表示して終了する"""
-    files = [path for path in paths if not path.is_dir()]
-    if files:
-        for path in files:
-            typer.echo(
-                f"エラー: work フォルダにファイル {path.relative_to(data_dir).as_posix()} があります。資料のファイルは資料ごとのフォルダの中に保存してください。",
-                err=True,
-            )
-        raise typer.Exit(code=1)
+def check_work_files(files: list[Path], data_dir: Path) -> list[str]:
+    """work フォルダとコレクションのフォルダにある、フォルダ以外のファイルのエラーの一覧を返す"""
+    return [
+        f"work フォルダにファイル {path.relative_to(data_dir).as_posix()} があります。資料のファイルは資料ごとのフォルダの中に保存してください。"
+        for path in files
+    ]
 
 
-def check_entry_ids(paths: list[Path]) -> None:
-    """登録番号の書式と重複を確認し、問題があればエラーを表示して終了する
+def check_entry_ids(paths: list[Path]) -> list[str]:
+    """登録番号の書式と重複を確認し、エラーの一覧を返す
 
     登録番号は、コレクションが異なる場合も重複できない（公開用のフォルダやチェックサムの記録を登録番号で管理するため）
     """
+    errors = []
+    entry_dirs: dict[str, list[Path]] = {}
     for path in paths:
-        if not re.match(r"[0-9]", path.name):
-            exit_with_error(
-                f"フォルダ {path.name} の名前の書式が正しくありません。"
-                "資料のフォルダの名前は半角の数字（登録番号）で、コレクションのフォルダの名前は _ （アンダースコア）で始めてください。",
-                path,
-            )
         entry_id = entry_id_of(path)
-        if not re.fullmatch(r"[0-9]+", entry_id):
-            typer.echo(
-                f"エラー: 登録番号 {entry_id} の書式が正しくありません。半角の数字に変更してください。また、登録番号のあとに _ （アンダースコア）を入力していることを確認してください。",
-                err=True,
+        if not re.match(r"[0-9]", path.name):
+            errors.append(
+                f"フォルダ {path.name} の名前の書式が正しくありません。"
+                "資料のフォルダの名前は半角の数字（登録番号）で、コレクションのフォルダの名前は _ （アンダースコア）で始めてください。"
+                f"\n{path}"
             )
-            raise typer.Exit(code=1)
-
-    counts = Counter(entry_id_of(path) for path in paths)
-    for entry_id, count in counts.items():
-        if count > 1:
-            typer.echo(
-                f"エラー: 登録番号 {entry_id} が重複しています。別の番号を使用してください。",
-                err=True,
+        elif not re.fullmatch(r"[0-9]+", entry_id):
+            errors.append(
+                f"登録番号 {entry_id} の書式が正しくありません。半角の数字に変更してください。また、登録番号のあとに _ （アンダースコア）を入力していることを確認してください。"
+                f"\n{path}"
             )
-            raise typer.Exit(code=1)
+        else:
+            entry_dirs.setdefault(entry_id, []).append(path)
+
+    for entry_id, dirs in entry_dirs.items():
+        if len(dirs) > 1:
+            errors.append(
+                f"登録番号 {entry_id} が重複しています。別の番号を使用してください。\n"
+                + "\n".join(str(path) for path in dirs)
+            )
+    return errors
 
 
-def check_symlinks(paths: list[Path]) -> None:
-    """資料のフォルダの中にシンボリックリンクがあれば、すべてのリンクを表示して終了する
+def check_symlinks(paths: list[Path]) -> list[str]:
+    """資料のフォルダの中にシンボリックリンクがあれば、すべてのリンクを記述したエラーを返す
 
     リンク先のファイルが資料のフォルダの外にあっても、公開用のフォルダにコピーされてしまうため、
     出力を始める前に確認する。名前が . で始まる隠しファイルは、コピーされないため対象外とする
@@ -335,31 +333,34 @@ def check_symlinks(paths: list[Path]) -> None:
         for file in sorted(path.iterdir())
         if file.is_symlink() and not file.name.startswith(".")
     ]
-    if links:
-        exit_with_error(
-            "資料のフォルダにシンボリックリンクがあります。リンク先のファイルが意図せず公開されることを防ぐため、"
-            "シンボリックリンクは使用できません。リンクを削除し、公開するファイルの場合はファイル自体をコピーして、"
-            "再度 generate コマンドを実行してください。\n"
-            + "\n".join(f"{link} → {link.readlink()}" for link in links)
-        )
+    if not links:
+        return []
+    return [
+        "資料のフォルダにシンボリックリンクがあります。リンク先のファイルが意図せず公開されることを防ぐため、"
+        "シンボリックリンクは使用できません。リンクを削除し、公開するファイルの場合はファイル自体をコピーして、"
+        "再度 generate コマンドを実行してください。\n"
+        + "\n".join(f"{link} → {link.readlink()}" for link in links)
+    ]
 
 
-def check_collections(collections: list[Path]) -> None:
-    """コレクションのフォルダの名前と collection.yml を確認し、正しくなければエラーを表示して終了する"""
+def check_collections(collections: list[Path]) -> list[str]:
+    """コレクションのフォルダの名前と collection.yml を確認し、エラーの一覧を返す"""
+    errors = []
     for path in collections:
         name = collection.public_name(path)
         if not name or name.startswith("."):
-            exit_with_error(
-                f"コレクションのフォルダ {path.name} の名前が正しくありません。_ のあとに . 以外の文字で始まる名前を入力してください。",
-                path,
+            errors.append(
+                f"コレクションのフォルダ {path.name} の名前が正しくありません。_ のあとに . 以外の文字で始まる名前を入力してください。"
+                f"\n{path}"
             )
         try:
             collection.load_info(path)
         except collection.CollectionFileError as e:
-            exit_with_error(
-                f"コレクションの {collection.COLLECTION_FILENAME} の{e}",
-                path / collection.COLLECTION_FILENAME,
+            errors.append(
+                f"コレクションの {collection.COLLECTION_FILENAME} の{e}"
+                f"\n{path / collection.COLLECTION_FILENAME}"
             )
+    return errors
 
 
 def warn_leading_zero_dirs(paths: list[Path]) -> None:
@@ -382,6 +383,14 @@ def exit_with_error(message: str, path: Path | None = None) -> NoReturn:
     raise typer.Exit(code=1)
 
 
+def exit_if_errors(errors: list[str]) -> None:
+    """エラーがあれば、すべてのエラーを表示して、終了コード1で終了する"""
+    if errors:
+        for message in errors:
+            typer.echo(f"エラー: {message}", err=True)
+        raise typer.Exit(code=1)
+
+
 def to_plain(value):
     """YAMLから読み込んだ値を、通常の辞書・リスト・文字列に変換する
 
@@ -401,25 +410,32 @@ def to_plain(value):
     return value
 
 
-def load_entry(yaml: YAML, yaml_path: Path) -> dict:
+class MetadataFileError(ValueError):
+    """jpcoar20.yaml を読み込めない場合のエラー"""
+
+
+def read_entry(yaml: YAML, yaml_path: Path) -> dict:
     """jpcoar20.yaml を読み込む
 
-    文字コードがUTF-8でない、YAMLの書式が正しくない、内容が空の場合は、エラーを表示して終了する
+    文字コードがUTF-8でない、YAMLの書式が正しくない、内容が空の場合は、MetadataFileError を送出する
     """
     try:
         with open(yaml_path, encoding="utf-8") as file:
             entry = yaml.load(file)
-    except UnicodeDecodeError:
-        exit_with_error(
+    except UnicodeDecodeError as e:
+        raise MetadataFileError(
             "メタデータの文字コードがUTF-8ではありません。"
-            "テキストエディタで、文字コードをUTF-8にして保存し直してください。",
-            yaml_path,
-        )
+            "テキストエディタで、文字コードをUTF-8にして保存し直してください。"
+            f"\n{yaml_path}"
+        ) from e
     except YAMLError as e:
-        typer.echo(e, err=True)
-        exit_with_error("メタデータのYAMLの書式が正しくありません。", yaml_path)
+        raise MetadataFileError(
+            f"メタデータのYAMLの書式が正しくありません。\n{yaml_path}\n{e}"
+        ) from e
     if not isinstance(entry, dict):
-        exit_with_error("メタデータが空、または正しくありません。", yaml_path)
+        raise MetadataFileError(
+            f"メタデータが空、または正しくありません。\n{yaml_path}"
+        )
     return entry
 
 
@@ -429,22 +445,29 @@ def load_entries(
     """資料のフォルダの jpcoar20.yaml をすべて読み込む
 
     ファイルがない、YAMLの書式が正しくない、内容が空、タイトルがない、使用できない文字が
-    含まれている場合は、エラーを表示して終了する
+    含まれている場合は、すべての資料のエラーを表示して終了する
     """
     yaml = YAML()
     entries = []
+    errors = []
     for path in progress.track(paths, "メタデータの読み込み", lambda path: path.name):
         yaml_path = path / "jpcoar20.yaml"
         if not yaml_path.is_file():
-            exit_with_error(
-                f"資料のフォルダ {path.name} に jpcoar20.yaml がありません。", path
+            errors.append(
+                f"資料のフォルダ {path.name} に jpcoar20.yaml がありません。\n{path}"
             )
-        entry = load_entry(yaml, yaml_path)
+            continue
+        try:
+            entry = read_entry(yaml, yaml_path)
+        except MetadataFileError as e:
+            errors.append(str(e))
+            # 読み込みに失敗した YAML は、次のファイルの読み込みに使用しない
+            yaml = YAML()
+            continue
         entry["id"] = entry_id_of(path)
         # 資料が多い場合にメモリを使いすぎないよう、変換した値のみを保持する
         entries.append((path, to_plain(entry)))
-    check_titles(entries)
-    check_characters(entries)
+    exit_if_errors(errors + check_titles(entries) + check_characters(entries))
     return entries
 
 
@@ -463,19 +486,20 @@ def has_valid_title(entry: dict) -> bool:
     )
 
 
-def check_titles(entries: list[tuple[Path, dict]]) -> None:
-    """タイトルのない資料があれば、すべての資料のメタデータのファイルを表示して終了する"""
+def check_titles(entries: list[tuple[Path, dict]]) -> list[str]:
+    """タイトルのない資料があれば、すべての資料のメタデータのファイルを記述したエラーを返す"""
     yaml_paths = [
         str(path / "jpcoar20.yaml")
         for path, entry in entries
         if not has_valid_title(entry)
     ]
-    if yaml_paths:
-        exit_with_error(
-            "以下のメタデータにタイトル（title）がないか、書式が正しくありません。"
-            "タイトルを入力して、再度 generate コマンドを実行してください。\n"
-            + "\n".join(yaml_paths)
-        )
+    if not yaml_paths:
+        return []
+    return [
+        "以下のメタデータにタイトル（title）がないか、書式が正しくありません。"
+        "タイトルを入力して、再度 generate コマンドを実行してください。\n"
+        + "\n".join(yaml_paths)
+    ]
 
 
 def code_point(character: str) -> str:
@@ -507,8 +531,8 @@ def find_invalid_characters(value, location: str = "") -> Iterator[tuple[str, st
             yield from find_invalid_characters(item, f"{location}[{index}]")
 
 
-def check_characters(entries: list[tuple[Path, dict]]) -> None:
-    """XMLで使用できない文字がメタデータかファイル名にあれば、すべての場所を表示して終了する
+def check_characters(entries: list[tuple[Path, dict]]) -> list[str]:
+    """XMLで使用できない文字がメタデータかファイル名にあれば、すべての場所を記述したエラーを返す
 
     そのまま出力すると、読み込めないXMLファイルが作成されるため、出力を始める前に確認する
     """
@@ -522,12 +546,13 @@ def check_characters(entries: list[tuple[Path, dict]]) -> None:
         for file in sorted(path.iterdir()):
             if match := XML_INVALID_CHARACTER.search(file.name):
                 problems.append(f"{file}: ファイル名 ({code_point(match[0])})")
-    if problems:
-        exit_with_error(
-            "以下のメタデータの項目またはファイル名に、使用できない文字（制御文字など）が"
-            "含まれています。文字を削除して、再度 generate コマンドを実行してください。\n"
-            + "\n".join(escape_invalid_characters(problem) for problem in problems)
-        )
+    if not problems:
+        return []
+    return [
+        "以下のメタデータの項目またはファイル名に、使用できない文字（制御文字など）が"
+        "含まれています。文字を削除して、再度 generate コマンドを実行してください。\n"
+        + "\n".join(escape_invalid_characters(problem) for problem in problems)
+    ]
 
 
 def check_checksums(
@@ -609,6 +634,10 @@ def check_checksums(
     return {check.entry_id: check.current for check in checks}
 
 
+class EntryOutputError(ValueError):
+    """メタデータの誤りのため、資料のファイルを出力できない場合のエラー"""
+
+
 def generate_entry_files(
     path: Path,
     entry: dict,
@@ -619,9 +648,9 @@ def generate_entry_files(
     """資料ごとのJPCOARスキーマのXML、RO-Crate、JaLC XML、IIIFマニフェストを出力する
 
     YAMLの読み込みとチェックサムの計算には時間がかかるため、読み込み済みのメタデータと設定、
-    計算済みの資料のファイルのチェックサム（file_records）を使用する
+    計算済みの資料のファイルのチェックサム（file_records）を使用する。
+    メタデータに誤りがあり、出力できない場合は EntryOutputError を送出する
     """
-    yaml_path = path / "jpcoar20.yaml"
     base_url = config.base_url
     try:
         root = jpcoar.generate(entry, base_url)
@@ -633,13 +662,17 @@ def generate_entry_files(
         # 画像ファイルがある資料のみ、jpcoar20.xml と同じフォルダにIIIFマニフェストを出力する
         iiif.generate(path, output_dir, entry, base_url)
     except KeyError as e:
-        typer.echo(f"以下のメタデータの{e}にエラーがあります。", err=True)
-        typer.echo(yaml_path, err=True)
-        raise typer.Exit(code=1) from e
+        raise EntryOutputError(f"以下のメタデータの{e}にエラーがあります。") from e
     except jalc.JalcError as e:
-        typer.echo(f"エラー: {e}", err=True)
-        typer.echo(yaml_path, err=True)
-        raise typer.Exit(code=1) from e
+        raise EntryOutputError(str(e)) from e
+    except (AttributeError, TypeError) as e:
+        # 一覧を入力する項目に文字列を入力しているなど、メタデータの構造が正しくない場合。
+        # Toguraの不具合の場合もあるため、例外の内容と発生した場所も表示する
+        frame = traceback.extract_tb(e.__traceback__)[-1]
+        raise EntryOutputError(
+            "以下のメタデータの項目の書式が正しくない可能性があります"
+            f"（{type(e).__name__}: {e}、{Path(frame.filename).name} {frame.lineno}行目）。"
+        ) from e
 
 
 def warn_leftover_output(
@@ -709,12 +742,19 @@ def generate(
     # .DS_Store などの隠しファイルは対象外とする（html.generate と同じ）
     all_paths = collection.walk(data_dir)
     collections = [path for path in all_paths if collection.is_collection(path)]
-    paths = [path for path in all_paths if not collection.is_collection(path)]
+    files = [path for path in all_paths if not path.is_dir()]
+    paths = [
+        path
+        for path in all_paths
+        if path.is_dir() and not collection.is_collection(path)
+    ]
     # 出力を始める前に、work フォルダの中身、すべての資料の登録番号とメタデータを確認する
-    check_work_files(paths, data_dir)
-    check_entry_ids(paths)
-    check_collections(collections)
-    check_symlinks(paths)
+    exit_if_errors(
+        check_work_files(files, data_dir)
+        + check_entry_ids(paths)
+        + check_collections(collections)
+        + check_symlinks(paths)
+    )
     warn_leading_zero_dirs(paths)
     with ProgressDisplay() as progress:
         entries = load_entries(paths, progress)
@@ -726,23 +766,34 @@ def generate(
         except ValueError as e:
             exit_with_error(str(e))
 
+        output_errors = []
         copy_errors = []
         for path, entry in progress.track(
             entries, "メタデータとファイルの出力", lambda item: item[0].name
         ):
-            generate_entry_files(
-                path, entry, output_dir, config, file_records[entry["id"]]
-            )
+            try:
+                generate_entry_files(
+                    path, entry, output_dir, config, file_records[entry["id"]]
+                )
+            except EntryOutputError as e:
+                # すべての資料のエラーを表示するため、残りの資料の処理を続ける
+                output_errors.append(f"{e}\n{path / 'jpcoar20.yaml'}")
+                continue
             # 公開用のフォルダにコピーしたファイルが、元のファイルと一致することを確認する
             copy_errors += verify.check_entry_output(output_dir, entry["id"])
+        if output_errors:
+            output_errors.append(
+                f"{len(output_errors)}件の資料のメタデータに誤りがあるため、処理を中止しました。"
+                "メタデータを修正して、再度 generate コマンドを実行してください。"
+                "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
+            )
         if copy_errors:
-            for message in copy_errors:
-                typer.echo(f"エラー: {message}", err=True)
-            exit_with_error(
+            copy_errors.append(
                 "公開用のフォルダへのファイルのコピーに失敗しました。"
                 "ディスクの空き容量などを確認して、再度 generate コマンドを実行してください。"
                 "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
             )
+        exit_if_errors(output_errors + copy_errors)
         warn_leftover_output(output_dir, entries, collection.public_paths(data_dir))
 
         html.generate(
@@ -875,7 +926,10 @@ def find_expired_embargo(work_path: Path) -> list[tuple[Path, object]]:
         file = path / "jpcoar20.yaml"
         if not file.is_file():
             continue
-        entry = load_entry(yaml, file)
+        try:
+            entry = read_entry(yaml, file)
+        except MetadataFileError as e:
+            exit_with_error(str(e))
         if entry.get("access_rights") != embargo.EMBARGOED_ACCESS:
             continue
         try:

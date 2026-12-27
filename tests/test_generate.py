@@ -600,6 +600,94 @@ def test_generate_invalid_yaml(project, content, message):
     assert not (project / "public" / "1").exists()
 
 
+def test_generate_lists_all_folder_errors(project):
+    """フォルダの問題は、種類が異なる場合もすべて表示する"""
+    for name in ["1_a", "1_b", "2_a", "2_b", "abc", "3x_a"]:
+        add_work(project, name)
+    (project / "work" / "memo.txt").write_text("memo", encoding="utf-8")
+    for name in ["_kiyo", "_report"]:
+        (project / "work" / name).mkdir()
+        (project / "work" / name / "collection.yml").write_text("x", encoding="utf-8")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert result.output.count("エラー: ") == 7
+    for message in [
+        "ファイル memo.txt があります",
+        "登録番号 1 が重複しています",
+        "登録番号 2 が重複しています",
+        "フォルダ abc の名前の書式が正しくありません",
+        "登録番号 3x の書式が正しくありません",
+        str(project / "work" / "1_b"),
+        str(project / "work" / "_kiyo" / "collection.yml"),
+        str(project / "work" / "_report" / "collection.yml"),
+    ]:
+        assert message in result.output
+
+
+def test_generate_lists_all_metadata_file_errors(project):
+    """読み込めないメタデータは、問題の種類が異なる場合もすべて表示する"""
+    add_work(project, "1_valid")
+    contents = {
+        "2_yaml": b"title: [\n",
+        "3_yaml": b"title: {\n",
+        "4_empty": b"",
+        "5_encoding": "title: 紀要".encode("cp932"),
+        "6_title": b"title: []\n",
+        "7_character": b'title: [{title: "a\\x01"}]\n',
+    }
+    for name, content in contents.items():
+        (add_work(project, name) / "jpcoar20.yaml").write_bytes(content)
+    (project / "work" / "8_missing").mkdir()
+    add_work(project, "9_valid")
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.output.count("エラー: ") == 7
+    for name in contents:
+        assert str(project / "work" / name / "jpcoar20.yaml") in result.output
+    assert "8_missing に jpcoar20.yaml がありません" in result.output
+    assert "_valid" not in result.output
+    assert not (project / "public" / "1").exists()
+
+
+def test_generate_lists_all_output_errors(project):
+    """出力できない資料は、残りの資料の処理を続けて、すべて表示する"""
+    yaml = YAML()
+    changes = {
+        "1_type": {"type": None},
+        "3_abstract": {
+            "description": [
+                {
+                    "description": "あ" * 4001,
+                    "lang": "ja",
+                    "description_type": "Abstract",
+                }
+            ]
+        },
+        "4_creator": {"creator": "著者"},
+    }
+    add_work(project, "2_valid")
+    for name, change in changes.items():
+        path = add_work(project, name) / "jpcoar20.yaml"
+        entry = yaml.load(path.read_text(encoding="utf-8")) | change
+        if name == "1_type":
+            del entry["type"]
+        with open(path, "w", encoding="utf-8") as f:
+            yaml.dump(entry, f)
+    result = runner.invoke(app, ["generate"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "'type'にエラーがあります" in result.output
+    assert "抄録（ja）が4001文字あります" in result.output
+    # メタデータの構造が正しくない場合は、例外の内容も表示する
+    assert "書式が正しくない可能性があります（AttributeError: " in result.output
+    for name in changes:
+        assert str(project / "work" / name / "jpcoar20.yaml") in result.output
+    assert "3件の資料のメタデータに誤りがある" in result.output
+    assert "2_valid" not in result.output
+    assert not (project / "public" / "index.html").exists()
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
