@@ -74,6 +74,10 @@ PROJECT_DIRS = ["archive", "checksums", "public/.well-known", "schema", "trash",
 PROJECT_COPY_DIRS = ["samples", "templates", ".vscode"]
 # setup --update-templates で、更新前のテンプレートを保存するフォルダ
 TEMPLATES_BACKUP_DIR = "templates_backup"
+# schema フォルダに置く、メタデータの定義ファイル（JSON Schema）
+SCHEMA_FILENAME = "jpcoar.json"
+# setup --update-schema で、更新前の定義ファイルを保存するフォルダ
+SCHEMA_BACKUP_DIR = "schema_backup"
 
 DEFAULT_ORGANIZATION = "鳥座大学"
 DEFAULT_BASE_URL = "https://togura.example.jp"
@@ -95,6 +99,15 @@ def copy_missing_files(source: Path, dest: Path) -> None:
             shutil.copy2(file, target)
 
 
+def create_backup_dir(parent: Path) -> Path:
+    """更新前のファイルを保存する、実行した日時のフォルダを作成する"""
+    # 以前のバックアップを上書きしないよう、フォルダがすでにある場合はエラーにする
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
+    backup_dir = parent / timestamp
+    backup_dir.mkdir(parents=True)
+    return backup_dir
+
+
 def update_template_files(project_dir: Path) -> tuple[list[str], Path | None]:
     """templates フォルダのテンプレートを、パッケージに含まれるテンプレートに更新する
 
@@ -114,16 +127,31 @@ def update_template_files(project_dir: Path) -> tuple[list[str], Path | None]:
     if not outdated:
         return [], None
 
-    # 以前のバックアップを上書きしないよう、フォルダがすでにある場合はエラーにする
-    timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
-    backup_dir = project_dir / TEMPLATES_BACKUP_DIR / timestamp
-    backup_dir.mkdir(parents=True)
+    backup_dir = create_backup_dir(project_dir / TEMPLATES_BACKUP_DIR)
     # すべてのファイルのバックアップが終わってから置き換える
     for name in outdated:
         shutil.copy2(templates_dir / name, backup_dir / name)
     for name in outdated:
         shutil.copyfile(source_dir / name, templates_dir / name)
     return outdated, backup_dir
+
+
+def update_schema_file(project_dir: Path) -> Path | None:
+    """schema フォルダの定義ファイルを、パッケージに含まれる定義ファイルに更新する
+
+    内容が異なる場合のみ、schema_backup/<日時> フォルダにバックアップしてから置き換える。
+    XSDなど、schema フォルダのほかのファイルは変更しない。
+    バックアップのファイルを返す。更新しなかった場合はNoneを返す
+    """
+    source = PACKAGE_DIR / "schema" / SCHEMA_FILENAME
+    target = project_dir / "schema" / SCHEMA_FILENAME
+    if target.read_bytes() == source.read_bytes():
+        return None
+
+    backup = create_backup_dir(project_dir / SCHEMA_BACKUP_DIR) / SCHEMA_FILENAME
+    shutil.copy2(target, backup)
+    shutil.copyfile(source, target)
+    return backup
 
 
 def create_project_files(project_dir: Path) -> None:
@@ -134,9 +162,9 @@ def create_project_files(project_dir: Path) -> None:
     for name in PROJECT_DIRS:
         (project_dir / name).mkdir(parents=True, exist_ok=True)
 
-    schema = project_dir / "schema" / "jpcoar.json"
+    schema = project_dir / "schema" / SCHEMA_FILENAME
     if not schema.exists():
-        shutil.copy2(PACKAGE_DIR / "schema" / "jpcoar.json", schema)
+        shutil.copy2(PACKAGE_DIR / "schema" / SCHEMA_FILENAME, schema)
     for name in PROJECT_COPY_DIRS:
         copy_missing_files(PACKAGE_DIR / name, project_dir / name)
 
@@ -170,6 +198,33 @@ def ask_secret(message: str, current: str = "") -> str:
     return pwinput.pwinput(f"{message}:", mask="*").strip() or current
 
 
+def report_template_update(project_dir: Path) -> None:
+    """テンプレートを更新し、結果を表示する"""
+    updated, backup_dir = update_template_files(project_dir)
+    if not updated:
+        typer.echo("テンプレートはすべて最新です。")
+        return
+    typer.echo(f"{len(updated)}件のテンプレートを更新しました。")
+    for name in updated:
+        typer.echo(f"  {name}")
+    typer.echo(
+        f"更新前のテンプレートは {backup_dir} に保存しました。"
+        "テンプレートを編集していた場合は、編集内容を更新後のテンプレートに反映してください。"
+    )
+
+
+def report_schema_update(project_dir: Path) -> None:
+    """メタデータの定義ファイルを更新し、結果を表示する"""
+    backup = update_schema_file(project_dir)
+    if backup is None:
+        typer.echo("メタデータの定義ファイルは最新です。")
+        return
+    typer.echo(
+        f"メタデータの定義ファイル（schema/{SCHEMA_FILENAME}）を更新しました。"
+        f"更新前のファイルは {backup} に保存しました。"
+    )
+
+
 @app.command()
 def setup(
     dir_name: Annotated[
@@ -189,6 +244,13 @@ def setup(
             help="templates フォルダのテンプレートをバックアップして、最新のものに更新する。設定ファイルの作成は行わない",
         ),
     ] = False,
+    update_schema: Annotated[
+        bool,
+        typer.Option(
+            "--update-schema",
+            help="schema フォルダのメタデータの定義ファイル（jpcoar.json）をバックアップして、最新のものに更新する。設定ファイルの作成は行わない",
+        ),
+    ] = False,
 ):
     """
     Toguraのフォルダを作成し、初期設定を行います。
@@ -197,22 +259,16 @@ def setup(
     すでにある場合は、設定済みの値を初期値とします。
 
     --update-templates を指定した場合のみ、作成済みのテンプレートを更新します。
+    --update-schema を指定した場合のみ、作成済みのメタデータの定義ファイルを更新します。
     """
     create_project_files(dir_name)
 
-    # テンプレートの更新のみを行う場合は、質問をせずに終了する
+    # テンプレートや定義ファイルの更新のみを行う場合は、質問をせずに終了する
     if update_templates:
-        updated, backup_dir = update_template_files(dir_name)
-        if not updated:
-            typer.echo("テンプレートはすべて最新です。")
-            return
-        typer.echo(f"{len(updated)}件のテンプレートを更新しました。")
-        for name in updated:
-            typer.echo(f"  {name}")
-        typer.echo(
-            f"更新前のテンプレートは {backup_dir} に保存しました。"
-            "テンプレートを編集していた場合は、編集内容を更新後のテンプレートに反映してください。"
-        )
+        report_template_update(dir_name)
+    if update_schema:
+        report_schema_update(dir_name)
+    if update_templates or update_schema:
         return
 
     # 設定ファイルの作成を行わない場合は、質問をせずに終了する
