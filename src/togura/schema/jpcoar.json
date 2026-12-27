@@ -1015,10 +1015,14 @@
             ],
             "properties": {
               "point_longitude": {
-                "type": "number"
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
               },
               "point_latitude": {
-                "type": "number"
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
               }
             }
           },
@@ -1027,16 +1031,24 @@
             "additionalProperties": false,
             "properties": {
               "west_bound_longitude": {
-                "type": "number"
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
               },
               "east_bound_longitude": {
-                "type": "number"
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
               },
               "south_bound_latitude": {
-                "type": "number"
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
               },
               "north_bound_latitude": {
-                "type": "number"
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
               }
             }
           },
