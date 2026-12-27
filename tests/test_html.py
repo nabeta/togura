@@ -166,4 +166,6 @@ def test_now_is_set_when_generating():
     """最終更新日は、インポート時ではなく環境を作成した時の日時"""
     before = datetime.datetime.now(datetime.UTC)
     env = html.create_environment(Path(html.__file__).parent / "templates")
-    assert before <= env.globals["now"] <= datetime.datetime.now(datetime.UTC)
+    now = env.globals["now"]
+    assert isinstance(now, datetime.datetime)
+    assert before <= now <= datetime.datetime.now(datetime.UTC)

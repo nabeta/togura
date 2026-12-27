@@ -33,8 +33,18 @@ ROUTES = {
 }
 
 
+class Server(ThreadingHTTPServer):
+    """リクエストのパスを記録するサーバ"""
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.paths: list[str] = []
+        self.url = f"http://127.0.0.1:{self.server_port}"
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        assert isinstance(self.server, Server)
         self.server.paths.append(self.path)
         status, content_type, body = ROUTES.get(
             self.path.split("?")[0], (404, None, b"")
@@ -51,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
 
@@ -59,9 +69,7 @@ class Handler(BaseHTTPRequestHandler):
 def server(monkeypatch):
     # プロキシが設定された環境でも、ローカルのサーバに直接接続する
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        server.paths = []
-        server.url = f"http://127.0.0.1:{server.server_port}"
+    with Server() as server:
         # shutdown() の待ち時間を短くするため、確認の間隔を短くする
         threading.Thread(
             target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True

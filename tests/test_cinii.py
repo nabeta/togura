@@ -300,10 +300,11 @@ class FakeResponse:
 @pytest.fixture
 def requests_get(monkeypatch):
     """requests.get の代わり。呼び出された内容を記録し、response を返す"""
-    state = {"response": FakeResponse(RECORD), "calls": []}
+    calls = []
+    state = {"response": FakeResponse(RECORD), "calls": calls}
 
     def get(url, params=None, headers=None, timeout=None):
-        state["calls"].append((url, params, headers, timeout))
+        calls.append((url, params, headers, timeout))
         if isinstance(state["response"], Exception):
             raise state["response"]
         return state["response"]

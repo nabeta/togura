@@ -51,7 +51,7 @@ def urls(public: Path) -> list[tuple[str, str | None]]:
     root = ET.parse(public / "sitemap.xml").getroot()
     return [
         (
-            url.findtext("sm:loc", namespaces=NS),
+            url.findtext("sm:loc", default="", namespaces=NS),
             url.findtext("sm:lastmod", namespaces=NS),
         )
         for url in root.findall("sm:url", NS)
