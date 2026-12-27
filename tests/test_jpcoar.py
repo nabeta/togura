@@ -508,3 +508,19 @@ def test_generate_conference_without_name():
     conference = root.find("jpcoar:conference", jpcoar.ns)
     assert conference is not None
     assert [e.tag for e in conference] == [jpcoar.qname("jpcoar", "conferenceSequence")]
+
+
+def test_generate_conference_names():
+    """会議名が複数ある場合は、言語ごとにすべての会議名を出力する"""
+    names = [("鳥座会議", "ja"), ("Togura Conference", "en"), ("TC", None)]
+    conference_name = [
+        {"conference_name": name} | ({"lang": lang} if lang else {})
+        for name, lang in names
+    ]
+    root = ET.Element("root")
+    jpcoar.add_conference({"conference": [{"conference_name": conference_name}]}, root)
+
+    reparsed = ET.fromstring(ET.tostring(root, encoding="unicode"))
+    elements = reparsed.findall("jpcoar:conference/jpcoar:conferenceName", jpcoar.ns)
+    xml_lang = "{http://www.w3.org/XML/1998/namespace}lang"
+    assert [(e.text, e.get(xml_lang)) for e in elements] == names
