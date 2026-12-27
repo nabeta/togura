@@ -607,7 +607,7 @@ def test_generate_lists_all_folder_errors(project):
     (project / "work" / "memo.txt").write_text("memo", encoding="utf-8")
     for name in ["_kiyo", "_report"]:
         (project / "work" / name).mkdir()
-        (project / "work" / name / "collection.yml").write_text("x", encoding="utf-8")
+        (project / "work" / name / "collection.yaml").write_text("x", encoding="utf-8")
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 1
     assert result.output.count("エラー: ") == 7
@@ -618,8 +618,8 @@ def test_generate_lists_all_folder_errors(project):
         "フォルダ abc の名前の書式が正しくありません",
         "登録番号 3x の書式が正しくありません",
         str(project / "work" / "1_b"),
-        str(project / "work" / "_kiyo" / "collection.yml"),
-        str(project / "work" / "_report" / "collection.yml"),
+        str(project / "work" / "_kiyo" / "collection.yaml"),
+        str(project / "work" / "_report" / "collection.yaml"),
     ]:
         assert message in result.output
 
