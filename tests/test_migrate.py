@@ -155,3 +155,49 @@ def test_metadata_only_skips_download(tmp_path, monkeypatch):
     with patch.object(migrate.httpx2.Client, "send") as send:
         run_migrate(tmp_path, monkeypatch, SOURCE_XML, metadata_only=True)
     send.assert_not_called()
+
+
+def test_non_numeric_coordinates_are_kept_as_is(tmp_path, monkeypatch):
+    # 緯度・経度が数値ではない場合は、エラーにせず元の文字列を記録する
+    ns = {
+        "jpcoar": "https://github.com/JPCOAR/schema/blob/master/2.0/",
+        "datacite": "https://schema.datacite.org/meta/kernel-4/",
+    }
+    tree = etree.parse(str(SOURCE_XML))
+    root = tree.getroot()
+    for element in root.findall("datacite:geoLocation", ns):
+        root.remove(element)
+    root.append(
+        etree.fromstring(
+            f"""<datacite:geoLocation xmlns:datacite="{ns["datacite"]}">
+              <datacite:geoLocationPoint>
+                <datacite:pointLongitude>東経139度41分</datacite:pointLongitude>
+                <datacite:pointLatitude>35.6</datacite:pointLatitude>
+              </datacite:geoLocationPoint>
+              <datacite:geoLocationBox>
+                <datacite:westBoundLongitude>E139.5</datacite:westBoundLongitude>
+                <datacite:eastBoundLongitude>140</datacite:eastBoundLongitude>
+                <datacite:southBoundLatitude>nan</datacite:southBoundLatitude>
+                <datacite:northBoundLatitude>36.5</datacite:northBoundLatitude>
+              </datacite:geoLocationBox>
+            </datacite:geoLocation>"""
+        )
+    )
+    xml_path = tmp_path / "source.xml"
+    tree.write(str(xml_path), encoding="utf-8")
+
+    out_dir = run_migrate(tmp_path, monkeypatch, xml_path)
+    assert load_yaml(out_dir / "jpcoar20.yaml")["geo_location"] == [
+        {
+            "geo_location_point": {
+                "point_longitude": "東経139度41分",
+                "point_latitude": 35.6,
+            },
+            "geo_location_box": {
+                "west_bound_longitude": "E139.5",
+                "east_bound_longitude": 140.0,
+                "south_bound_latitude": "nan",
+                "north_bound_latitude": 36.5,
+            },
+        }
+    ]
