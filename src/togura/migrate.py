@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import re
 import tempfile
@@ -11,6 +13,8 @@ import httpx2
 from oaipmh_scythe import Scythe
 from oaipmh_scythe.config import HTTPConfig, RetryConfig
 from ruamel.yaml import YAML
+
+from togura import fixity
 
 logger = getLogger(__name__)
 logger.setLevel(INFO)
@@ -26,6 +30,8 @@ DOWNLOAD_TIMEOUT = httpx2.Timeout(60, connect=10)
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 # 資料のフォルダに保存しないファイル名（メタデータのファイルを上書きしないため）
 RESERVED_FILENAMES = {"jpcoar20.yaml"}
+# ダウンロードしたファイルのURL・ETag・チェックサムを、資料のフォルダに記録する隠しファイル
+DOWNLOAD_STATE_FILENAME = ".togura-download.json"
 # フォルダやファイルの名前に使用しない文字（フォルダの区切り、Windowsで使用できない文字、制御文字）
 UNSAFE_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 # OAI-PMHのリクエストやファイルのダウンロードに失敗した場合に再試行する回数の初期値
@@ -121,22 +127,88 @@ def download_client() -> httpx2.Client:
     return httpx2.Client(follow_redirects=True, timeout=DOWNLOAD_TIMEOUT)
 
 
-def download_file(client: httpx2.Client, url: str, dir_name: str) -> str:
+def read_download_state(dir_name: str) -> dict[str, dict]:
+    """資料のフォルダのダウンロードの記録（ファイル名と、url・etag・sha256 の辞書）を読み込む
+
+    記録がない場合や読み込めない場合は空の辞書を返し、ファイルをすべてダウンロードし直す
+    """
+    path = os.path.join(dir_name, DOWNLOAD_STATE_FILENAME)
+    try:
+        with open(path, encoding="utf-8") as file:
+            state = json.load(file)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        logger.warning(f"ダウンロードの記録 {path} を読み込めませんでした（{e}）")
+        return {}
+    if not isinstance(state, dict):
+        logger.warning(f"ダウンロードの記録 {path} の書式が正しくありません")
+        return {}
+    return {name: entry for name, entry in state.items() if isinstance(entry, dict)}
+
+
+def update_download_state(dir_name: str, filename: str, entry: dict | None) -> None:
+    """ファイルのダウンロードの記録を書き換える。entry が None の場合は記録を削除する"""
+    state = read_download_state(dir_name)
+    if state.get(filename) == entry:
+        return
+    if entry is None:
+        del state[filename]
+    else:
+        state[filename] = entry
+    path = os.path.join(dir_name, DOWNLOAD_STATE_FILENAME)
+    # 書き込みの途中で終了しても記録が壊れないよう、別のファイルに書き込んでから置き換える
+    with open(f"{path}.part", "w", encoding="utf-8") as file:
+        json.dump(state, file, ensure_ascii=False, indent=2)
+    os.replace(f"{path}.part", path)
+
+
+def is_usable_etag(etag) -> bool:
+    """If-None-Match ヘッダでそのまま送信できるETagか"""
+    return (
+        isinstance(etag, str) and etag != "" and etag.isascii() and etag.isprintable()
+    )
+
+
+def saved_etag(dir_name: str, filename: str, url: str) -> str | None:
+    """保存済みのファイルのETag
+
+    同じURLからダウンロードした記録があり、ファイルがその後変更・削除されていない場合のみ返す
+    """
+    entry = read_download_state(dir_name).get(filename)
+    if entry is None or entry.get("url") != url:
+        return None
+    etag = entry.get("etag")
+    path = os.path.join(dir_name, filename)
+    if not is_usable_etag(etag) or not os.path.isfile(path):
+        return None
+    return etag if fixity.sha256_of(path) == entry.get("sha256") else None
+
+
+def download_file(
+    client: httpx2.Client, url: str, dir_name: str, *, force: bool = False
+) -> str:
     """ファイルをダウンロードし、資料のフォルダに保存したファイルのパスを返す
 
     途中で失敗したファイルが残らないよう、同じフォルダの隠しファイル（.<ファイル名>.<ランダムな文字列>.part）に
     保存し、受信したデータの大きさが Content-Length と一致した場合のみ、本来のファイル名に変更する。
     失敗した場合、同じ名前の保存済みのファイルは変更しない。
     リダイレクトされた場合は転送先からダウンロードし、ファイル名には転送元のURL（url）のものを使用する。
-    接続を再利用する（keep-alive）ため、複数のファイルで同じ client を使用する
+    接続を再利用する（keep-alive）ため、複数のファイルで同じ client を使用する。
+    保存済みのファイルのETagを If-None-Match ヘッダで送信し、移行元のファイルが変更されていなければ
+    （HTTPのステータスコード 304）、保存済みのファイルをそのまま使用する。force が True の場合は送信しない
     """
     # ほかのファイルのダウンロードで受け取ったCookieを送信しない。
     # リダイレクトの途中で受け取ったCookieは、同じファイルのダウンロードの中では使用される
     client.cookies.clear()
     filename = download_filename(url)
     path = os.path.join(dir_name, filename)
+    etag = None if force else saved_etag(dir_name, filename, url)
+    headers = {} if etag is None else {"If-None-Match": etag}
     try:
-        response = client.send(client.build_request("GET", url), stream=True)
+        response = client.send(
+            client.build_request("GET", url, headers=headers), stream=True
+        )
     except httpx2.InvalidURL as e:
         raise DownloadError(f"URLが正しくありません（{e}）", retryable=False) from e
     except httpx2.TooManyRedirects as e:
@@ -155,6 +227,9 @@ def download_file(client: httpx2.Client, url: str, dir_name: str) -> str:
                 f"HTTPのステータスコードが {response.status_code} です",
                 retry_after=retry_after_seconds(response),
             )
+        if etag is not None and response.status_code == httpx2.codes.NOT_MODIFIED:
+            logger.info(f"not modified {url}")
+            return path
         if response.status_code != httpx2.codes.OK:
             raise DownloadSkipped(
                 f"HTTPのステータスコードが {response.status_code} です"
@@ -170,8 +245,10 @@ def download_file(client: httpx2.Client, url: str, dir_name: str) -> str:
         try:
             with open(fd, "wb") as file:
                 received = 0
+                digest = hashlib.sha256()
                 for chunk in response.iter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
                     file.write(chunk)
+                    digest.update(chunk)
                     received += len(chunk)
                 file.flush()
                 os.fsync(file.fileno())
@@ -179,6 +256,8 @@ def download_file(client: httpx2.Client, url: str, dir_name: str) -> str:
             # mkstemp は所有者のみ読み書きできるファイルを作成するため、
             # 通常の open() で作成した場合と同じアクセス権に戻す
             os.chmod(part_path, 0o666 & ~current_umask())
+            # 途中で終了した場合に、古い記録と新しいファイルの組み合わせが残らないよう、先に記録を削除する
+            update_download_state(dir_name, filename, None)
             os.replace(part_path, path)
         except httpx2.HTTPError as e:
             os.remove(part_path)
@@ -188,6 +267,15 @@ def download_file(client: httpx2.Client, url: str, dir_name: str) -> str:
         except BaseException:
             os.remove(part_path)
             raise
+
+        new_etag = response.headers.get("ETag")
+        if is_usable_etag(new_etag):
+            update_download_state(
+                dir_name,
+                filename,
+                {"url": url, "etag": new_etag, "sha256": digest.hexdigest()},
+            )
+    logger.info(f"downloaded {url}")
     return path
 
 
@@ -208,6 +296,8 @@ def download_file_with_retry(
     dir_name: str,
     retries: int = DOWNLOAD_RETRIES,
     sleep=None,
+    *,
+    force: bool = False,
 ) -> str:
     """ファイルをダウンロードし、一時的な問題で失敗した場合は retries 回まで再試行する
 
@@ -220,7 +310,7 @@ def download_file_with_retry(
     attempts = retries + 1
     for attempt in range(1, attempts + 1):
         try:
-            return download_file(client, url, dir_name)
+            return download_file(client, url, dir_name, force=force)
         except DownloadError as e:
             if not e.retryable or attempt == attempts:
                 if attempt > 1:
@@ -328,6 +418,7 @@ def migrate(
     retries: int = DOWNLOAD_RETRIES,
     cc_only: bool = False,
     timeout: float = OAI_TIMEOUT,
+    force_download: bool = False,
 ) -> list[DownloadProblem]:
     """移行元のOAI-PMHから資料のメタデータとファイルを取得し、export_dir に保存する
 
@@ -335,6 +426,7 @@ def migrate(
     timeout はOAI-PMHのリクエストのタイムアウト（秒）。資料の一覧を取得できなければ HarvestError を発生させる。
     cc_only が True の場合、クリエイティブ・コモンズ・ライセンスまたは
     パブリックドメインの資料のみを移行し、それ以外の資料はメタデータも保存しない。
+    移行元で変更されていない保存済みのファイルは、force_download が True の場合を除いてダウンロードしない。
     ダウンロードできなかったファイルの一覧を返す
     """
     problems: list[DownloadProblem] = []
@@ -1545,8 +1637,13 @@ def migrate(
                     and urlparse(file_uri).scheme == urlparse(base_url).scheme
                 ):
                     try:
-                        download_file_with_retry(client, file_uri, dir_name, retries)
-                        logger.info(f"downloaded {file_uri}")
+                        download_file_with_retry(
+                            client,
+                            file_uri,
+                            dir_name,
+                            retries,
+                            force=force_download,
+                        )
                     except DownloadSkipped as e:
                         logger.info(f"skipped {file_uri}: {e}")
                         problems.append(

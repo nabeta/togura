@@ -918,6 +918,12 @@ def migrate(
         min=1,
         help="資料の一覧を取得する際に、移行元のサーバの応答を待つ時間（秒）",
     ),
+    force_download: bool = typer.Option(
+        False,
+        "--force-download",
+        is_flag=True,
+        help="移行元で変更されていない保存済みのファイルも、ダウンロードし直す",
+    ),
 ):
     """
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
@@ -934,6 +940,7 @@ def migrate(
             retries=retries,
             cc_only=cc_only,
             timeout=timeout,
+            force_download=force_download,
         )
     except migrate_repository.HarvestError as e:
         if e.timed_out:
