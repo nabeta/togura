@@ -51,5 +51,6 @@ togura = ["samples/**", "schema/**", "templates/**", ".vscode/*.json"]
 [dependency-groups]
 dev = [
     "ruff>=0.17.6",
+    "ty>=1.5.0",
     "types-lxml>=2026.2.16",
 ]
