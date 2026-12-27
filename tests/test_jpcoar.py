@@ -547,6 +547,35 @@ def test_generate_conference_without_name():
     assert [e.tag for e in conference] == [jpcoar.qname("jpcoar", "conferenceSequence")]
 
 
+def test_generate_multiple_conferences():
+    """会議が複数ある場合は、会議ごとに要素を作成する"""
+    conferences = [
+        {
+            "conference_name": [{"conference_name": "鳥座会議"}],
+            "conference_sequence": 1,
+            "conference_country": {"conference_country": "JPN"},
+        },
+        {
+            "conference_name": [{"conference_name": "Togura Conference"}],
+            "conference_sequence": 2,
+        },
+    ]
+    root = ET.Element("root")
+    jpcoar.add_conference({"conference": conferences}, root)
+
+    elements = root.findall("jpcoar:conference", jpcoar.ns)
+    assert [
+        [(e.tag.partition("}")[2], e.text) for e in element] for element in elements
+    ] == [
+        [
+            ("conferenceName", "鳥座会議"),
+            ("conferenceSequence", "1"),
+            ("conferenceCountry", "JPN"),
+        ],
+        [("conferenceName", "Togura Conference"), ("conferenceSequence", "2")],
+    ]
+
+
 def test_generate_conference_names():
     """会議名が複数ある場合は、言語ごとにすべての会議名を出力する"""
     names = [("鳥座会議", "ja"), ("Togura Conference", "en"), ("TC", None)]
