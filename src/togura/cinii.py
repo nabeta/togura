@@ -77,13 +77,16 @@ def fetch_record(url, api_key=""):
     """CiNii ResearchのレコードのJSONを取得する
 
     APIキーがあれば、URLのパラメータ appid として送信する。
+    APIキーを平文で送信しないように、http:// のURLでも常にHTTPSで接続する。
     CiNii Researchがアクセスを制限している場合や、JSONを取得できない場合は
     CiNiiAccessError を送出する
     """
     url = url.strip().removesuffix("/")
     # CiNii ArticlesのURL（https://ci.nii.ac.jp/naid/<NAID>.json）は、
     # CiNii ResearchのJSONのURL（https://cir.nii.ac.jp/crid/<CRID>.json）に転送される
-    request_url = f"{url.removesuffix('.json')}.json"
+    parsed = urlparse(url)
+    # 確認済みのホスト名とパスだけを使用し、元のURLのスキームやポート番号は使用しない
+    request_url = f"https://{parsed.hostname}{parsed.path.removesuffix('.json')}.json"
 
     try:
         response = requests.get(
