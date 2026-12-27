@@ -2,6 +2,7 @@
 
 from typing import ClassVar
 
+import openpyxl
 import pandas as pd
 import pytest
 import requests
@@ -337,6 +338,49 @@ def test_create_by_author_id(project, monkeypatch):
         "https://doi.org/10.5555/a",
     ]
     assert df["id"].isna().all()
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        '=HYPERLINK("https://example.com/","Title")',
+        "=1+1",
+        "+1",
+        "-1",
+        "@SUM(1)",
+        # Excelのエラー値と同じ文字列
+        "#N/A",
+    ],
+)
+def test_write_work_ids_formula(tmp_path, title):
+    """= で始まるタイトルなどを、数式ではなく文字列として書き出す"""
+    path = tmp_path / "works.xlsx"
+    url = "https://doi.org/10.5555/a"
+    importer.write_work_ids(path, [importer.work_row(url, title=title)])
+    sheet = openpyxl.load_workbook(path).active
+    cell = sheet.cell(2, importer.WORK_ID_COLUMNS.index("title") + 1)
+    assert (cell.value, cell.data_type) == (title, "s")
+    assert cell.quotePrefix is (title != "#N/A")
+    # 通常の値の書式は変更しない
+    url_cell = sheet.cell(2, importer.WORK_ID_COLUMNS.index("url") + 1)
+    assert (url_cell.value, url_cell.quotePrefix) == (url, False)
+
+
+def test_write_work_ids_control_characters(tmp_path):
+    """Excelファイルに書き出せない制御文字を取り除き、ほかの資料も書き出す"""
+    path = tmp_path / "works.xlsx"
+    importer.write_work_ids(
+        path,
+        [
+            importer.work_row("https://doi.org/10.5555/b", publication_year=2024),
+            importer.work_row(
+                "https://doi.org/10.5555/a", publication_year=2023, title="A\x01\x0bB"
+            ),
+        ],
+    )
+    df = pd.read_excel(path)
+    assert list(df["url"]) == ["https://doi.org/10.5555/a", "https://doi.org/10.5555/b"]
+    assert df["title"][0] == "AB"
 
 
 def test_create_by_author_id_without_url_column(project):

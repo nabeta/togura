@@ -217,9 +217,6 @@ def generate_work_id_from_author_id(author_id_file, work_id_file):
     著者の論文の一覧をOpenAlexから取得できない場合と、OpenAlexのAPIキーが正しくない場合は、
     ファイルを作成せずに OpenAlexError を送出する
     """
-    # pandasは多くのメモリを使用するため、Excelファイルを読み書きするときのみ読み込む
-    import pandas as pd
-
     openalex.configure()
 
     # Excelファイルを読み込み
@@ -231,8 +228,39 @@ def generate_work_id_from_author_id(author_id_file, work_id_file):
     author_urls = [str(url).strip() for url in author_df["url"].dropna()]
 
     works = [fetch_work(work_id) for work_id in works_from_author_id(author_urls)]
-    df = pd.DataFrame(works, columns=WORK_ID_COLUMNS)
-    df.sort_values("publication_year").to_excel(work_id_file, index=False)
+    write_work_ids(work_id_file, works)
+
+
+def write_work_ids(file, works):
+    """資料識別子一覧のExcelファイルを、出版年の順に書き出す
+
+    タイトルなどは外部のWebAPIから取得した値のため、= で始まる場合も数式ではなく文字列として書き出す。
+    Excelファイルに書き出せない制御文字は取り除く
+    """
+    # pandasは多くのメモリを使用するため、Excelファイルを読み書きするときのみ読み込む
+    import pandas as pd
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
+    rows = [
+        {
+            key: ILLEGAL_CHARACTERS_RE.sub("", value)
+            if isinstance(value, str)
+            else value
+            for key, value in work.items()
+        }
+        for work in works
+    ]
+    df = pd.DataFrame(rows, columns=WORK_ID_COLUMNS).sort_values("publication_year")
+    with pd.ExcelWriter(file, engine="openpyxl") as writer:
+        df.to_excel(writer, index=False)
+        for row in writer.book.active.iter_rows():
+            for cell in row:
+                if not isinstance(cell.value, str):
+                    continue
+                cell.data_type = "s"
+                # Excelでセルを編集して確定したときにも、数式に変換されないようにする
+                if cell.value.startswith(("=", "+", "-", "@")):
+                    cell.quotePrefix = True
 
 
 def work_row(url, **fields):
