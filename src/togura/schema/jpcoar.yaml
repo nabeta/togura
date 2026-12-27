@@ -834,20 +834,32 @@ properties:
           properties:
             point_longitude:
               type: number
+              minimum: -180
+              maximum: 180
             point_latitude:
               type: number
+              minimum: -90
+              maximum: 90
         geo_location_box:
           type: object
           additionalProperties: false
           properties:
             west_bound_longitude:
               type: number
+              minimum: -180
+              maximum: 180
             east_bound_longitude:
               type: number
+              minimum: -180
+              maximum: 180
             south_bound_latitude:
               type: number
+              minimum: -90
+              maximum: 90
             north_bound_latitude:
               type: number
+              minimum: -90
+              maximum: 90
         geo_location_place:
           type: array
           items:
