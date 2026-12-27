@@ -125,6 +125,15 @@ def generate_jalc(project: Path, entry: dict) -> Path:
     return output_dir / ENTRY_ID / "jalc.xml"
 
 
+def find_element(
+    parent: "ET.Element | ET.ElementTree[ET.Element]", path: str
+) -> ET.Element:
+    """要素を取得する。見つからなければテストを失敗させる"""
+    element = parent.find(path)
+    assert element is not None, f"{path} が見つかりません"
+    return element
+
+
 def load_sample(name: str) -> dict:
     with open(SAMPLES_DIR / name / "jpcoar20.yaml", encoding="utf-8") as file:
         return YAML().load(file)
@@ -144,6 +153,7 @@ def test_generate_valid_against_schema(project, name):
 def validate_with_schema(xml_path: Path) -> None:
     """content_classification に対応するJaLCのXSDスキーマで検証する"""
     classification = ET.parse(xml_path).findtext("head/content_classification")
+    assert classification is not None
     schema = xmlschema.XMLSchema(str(JALC_SCHEMA_DIR / JALC_SCHEMAS[classification]))
     schema.validate(str(xml_path))
 
@@ -159,10 +169,10 @@ def test_generate_departmental_bulletin_paper(project):
     xml_path = generate_jalc(project, load_sample("01_departmental_bulletin_paper_oa"))
     root = ET.parse(xml_path).getroot()
 
-    assert [e.text for e in root.find("head")] == ["0", "0", "01", "01"]
+    assert [e.text for e in find_element(root, "head")] == ["0", "0", "01", "01"]
     assert root.findtext("body/site_id") == "SI/togura.dummy"
 
-    content = root.find("body/content")
+    content = find_element(root, "body/content")
     assert content.attrib == {"sequence": "0", "classification": "article"}
     assert content.findtext("doi") == "10.15017/64495"
     assert content.findtext("url") == f"{BASE_URL}/{ENTRY_ID}/ro-crate-preview.html"
@@ -190,30 +200,36 @@ def test_generate_departmental_bulletin_paper(project):
     assert [
         (e.get("lang"), e.findtext("first_name")) for e in creators[0].findall("names")
     ] == [("ja", "安達, 淳"), ("en", "Adachi, Jun"), ("ja", "アダチ, ジュン")]
-    affiliation = creators[0].find("affiliations/affiliation")
+    affiliation = find_element(creators[0], "affiliations/affiliation")
     assert [
         (e.get("lang"), e.text) for e in affiliation.findall("affiliation_name")
     ] == [("ja", "東京大学"), ("en", "The University of Tokyo")]
-    assert affiliation.find("affiliation_identifier").attrib == {"type": "ISNI"}
+    assert find_element(affiliation, "affiliation_identifier").attrib == {
+        "type": "ISNI"
+    }
     assert (
         affiliation.findtext("affiliation_identifier")
         == "http://www.isni.org/isni/0000000121691048"
     )
-    id_code = creators[0].find("researcher_id/id_code")
+    id_code = find_element(creators[0], "researcher_id/id_code")
     assert id_code.get("type") == "ORCID"
     assert id_code.text == "https://orcid.org/0000-0001-0002-0003"
 
-    assert [e.text for e in content.find("publication_date")] == ["2015", "10", "01"]
+    assert [e.text for e in find_element(content, "publication_date")] == [
+        "2015",
+        "10",
+        "01",
+    ]
     assert content.findtext("date") == "20151001"
     assert content.findtext("volume") == "12"
     assert content.findtext("issue") == "3"
     assert content.findtext("first_page") == "34"
     assert content.findtext("last_page") == "57"
 
-    fund = content.find("fund_list/fund")
+    fund = find_element(content, "fund_list/fund")
     assert fund.findtext("funder_name") == "日本学術振興会"
     # e-Rad_funder は Other として出力される
-    assert fund.find("funder_identifier").attrib == {"type": "Other"}
+    assert find_element(fund, "funder_identifier").attrib == {"type": "Other"}
     assert fund.findtext("funder_identifier") == "1025"
     assert fund.findtext("award_number_group/award_number") == "JP18049069"
 
@@ -254,12 +270,12 @@ def test_generate_digital_archive(project):
     xml_path = generate_jalc(project, load_sample("12_digital_archive"))
     root = ET.parse(xml_path).getroot()
     assert root.findtext("head/content_classification") == "02"
-    content = root.find("body/content")
+    content = find_element(root, "body/content")
     assert content.findtext("doi") == "10.20730/200017323"
     assert content.findtext("book_classification") == "01"
     assert content.findtext("title_list/titles/title") == "和訓栞"
     # 日付の範囲（1777/1830）は開始年を発行年とし、月・日は出力しない
-    assert [(e.tag, e.text) for e in content.find("publication_date")] == [
+    assert [(e.tag, e.text) for e in find_element(content, "publication_date")] == [
         ("year", "1777")
     ]
     # 出版者（publisher）がないため、出版者情報の最初の出版者名を使用する
@@ -299,7 +315,7 @@ def test_generate_publication_date(project, date, expected):
     entry = load_sample("05_doctoral_thesis_oa")
     entry["date"] = [{"date": date, "date_type": "Issued"}]
     xml_path = generate_jalc(project, entry)
-    publication_date = ET.parse(xml_path).find("body/content/publication_date")
+    publication_date = find_element(ET.parse(xml_path), "body/content/publication_date")
     assert [(e.tag, e.text) for e in publication_date] == expected
     validate_with_schema_if_available(xml_path)
 
@@ -309,8 +325,11 @@ def test_generate_article_partial_date(project):
     entry = load_sample("01_departmental_bulletin_paper_oa")
     entry["date"] = [{"date": "2015-10", "date_type": "Issued"}]
     xml_path = generate_jalc(project, entry)
-    content = ET.parse(xml_path).find("body/content")
-    assert [e.tag for e in content.find("publication_date")] == ["year", "month"]
+    content = find_element(ET.parse(xml_path), "body/content")
+    assert [e.tag for e in find_element(content, "publication_date")] == [
+        "year",
+        "month",
+    ]
     assert content.find("date") is None
 
 
@@ -383,13 +402,13 @@ def test_generate_dataset_contributors(project):
         ("en", "Natsume, Soseki"),
         ("ja", "ナツメ, ソウセキ"),
     ]
-    affiliation = first.find("affiliations/affiliation")
+    affiliation = find_element(first, "affiliations/affiliation")
     assert affiliation.get("sequence") == "0"
     assert [
         (e.get("lang"), e.text) for e in affiliation.findall("affiliation_name")
     ] == [("ja", "東京大学"), ("en", "The University of Tokyo")]
-    assert affiliation.find("affiliation_identifier").get("type") == "ISNI"
-    id_code = first.find("researcher_id/id_code")
+    assert find_element(affiliation, "affiliation_identifier").get("type") == "ISNI"
+    id_code = find_element(first, "researcher_id/id_code")
     assert (id_code.get("type"), id_code.text) == (
         "ORCID",
         "https://orcid.org/0000-0001-0002-0003",
@@ -472,13 +491,13 @@ def test_generate_article_fund(project):
         "funder_identifier",
         "award_number_group",
     ]
-    assert fund.find("funder_name").attrib == {"lang": "ja"}
+    assert find_element(fund, "funder_name").attrib == {"lang": "ja"}
     assert fund.findtext("funder_name") == "日本学術振興会"
-    assert fund.find("funder_identifier").attrib == {"type": "Other"}
+    assert find_element(fund, "funder_identifier").attrib == {"type": "Other"}
     assert fund.findtext("funder_identifier") == "1025"
     # 論文ではプログラム情報と研究課題名は出力しない
-    assert [e.tag for e in fund.find("award_number_group")] == ["award_number"]
-    award_number = fund.find("award_number_group/award_number")
+    assert [e.tag for e in find_element(fund, "award_number_group")] == ["award_number"]
+    award_number = find_element(fund, "award_number_group/award_number")
     assert (award_number.get("type"), award_number.text) == ("JGN", "JP18049069")
     validate_with_schema_if_available(xml_path)
 
@@ -618,7 +637,7 @@ def test_generate_thesis_series_title(project):
         {"identifier_type": "PISSN", "identifier": "1880-697X"}
     ]
     xml_path = generate_jalc(project, entry)
-    content = ET.parse(xml_path).find("body/content")
+    content = find_element(ET.parse(xml_path), "body/content")
     titles = content.findall("title_list/titles")
     assert [(e.get("lang"), e.findtext("series_title"), e[0].tag) for e in titles] == [
         ("en", "Togura University Dissertations", "series_title"),
@@ -688,7 +707,7 @@ def test_generate_learning_material_keyword_list(project):
     assert ET.parse(xml_path).findtext("head/content_classification") == "04"
     assert [e.text for e in keywords_of(xml_path)] == ["情報爆発", "データマイニング"]
     # 教材には巻号・ページを出力せず、出版者を出力する
-    content = ET.parse(xml_path).find("body/content")
+    content = find_element(ET.parse(xml_path), "body/content")
     assert content.find("volume") is None
     assert content.findtext("publisher/publisher_name") == "東京大学大学院情報学環"
     validate_with_schema_if_available(xml_path)
@@ -1193,7 +1212,7 @@ def test_generate_conference_paper_in_journal(project):
     xml_path = generate_jalc(project, entry)
     root = ET.parse(xml_path).getroot()
     assert root.findtext("head/content_classification") == "01"
-    assert root.find("body/content").get("classification") == "article"
+    assert find_element(root, "body/content").get("classification") == "article"
     validate_with_schema_if_available(xml_path)
 
 
@@ -1217,7 +1236,7 @@ def test_generate_rights(project, name):
             "https://creativecommons.org/licenses/by/4.0/deed.en",
         )
     ]
-    access_rights = ET.parse(xml_path).find("body/content/access_rights")
+    access_rights = find_element(ET.parse(xml_path), "body/content/access_rights")
     assert access_rights.text == "open access"
     assert access_rights.attrib == {}
     validate_with_schema_if_available(xml_path)
@@ -1273,7 +1292,7 @@ def test_generate_embargoed_access(project, dates, expected):
     entry["access_rights"] = "embargoed access"
     entry["date"] = dates
     xml_path = generate_jalc(project, entry)
-    access_rights = ET.parse(xml_path).find("body/content/access_rights")
+    access_rights = find_element(ET.parse(xml_path), "body/content/access_rights")
     assert access_rights.text == "embargoed access"
     assert access_rights.attrib == expected
     validate_with_schema_if_available(xml_path)
@@ -1285,7 +1304,7 @@ def test_generate_without_rights(project):
     del entry["rights"]
     del entry["access_rights"]
     xml_path = generate_jalc(project, entry)
-    content = ET.parse(xml_path).find("body/content")
+    content = find_element(ET.parse(xml_path), "body/content")
     assert content.find("rights_list") is None
     assert content.find("access_rights") is None
     validate_with_schema_if_available(xml_path)
@@ -1298,7 +1317,7 @@ def test_generate_rights_not_allowed(project, name):
     entry["rights"] = [{"rights": "CC BY 4.0", "rights_uri": "https://example.com/by"}]
     entry["access_rights"] = "open access"
     xml_path = generate_jalc(project, entry)
-    content = ET.parse(xml_path).find("body/content")
+    content = find_element(ET.parse(xml_path), "body/content")
     assert content.find("rights_list") is None
     assert content.find("access_rights") is None
     validate_with_schema_if_available(xml_path)
