@@ -323,6 +323,22 @@ def requests_get(monkeypatch):
             "https://ci.nii.ac.jp/naid/130000000001",
             "https://ci.nii.ac.jp/naid/130000000001.json",
         ),
+        # http:// のURLでも、常にHTTPSで接続する
+        (CRID_URL.replace("https://", "http://"), f"{CRID_URL}.json"),
+        (CRID_URL.replace("https://", "HTTP://"), f"{CRID_URL}.json"),
+        (
+            CRID_URL.replace("https://cir.nii.ac.jp", "http://cir.nii.ac.jp:80"),
+            f"{CRID_URL}.json",
+        ),
+        (
+            "http://ci.nii.ac.jp/naid/130000000001",
+            "https://ci.nii.ac.jp/naid/130000000001.json",
+        ),
+        # バックスラッシュを含むURLでも、CiNii以外のホストには接続しない
+        (
+            CRID_URL.replace("https://", "https://evil.example\\@"),
+            f"{CRID_URL}.json",
+        ),
     ],
 )
 def test_fetch_record(requests_get, url, request_url):
@@ -417,6 +433,15 @@ def test_import_cinii(project, requests_get):
     assert path.read_text(encoding="utf-8").startswith(importer.YAML_SCHEMA_HEADER)
     with open(path, encoding="utf-8") as f:
         assert YAML(typ="safe").load(f) == cinii.generate_entry(RECORD)
+
+
+def test_import_cinii_http_url(project, requests_get):
+    """Excelファイルに http:// のURLが書かれていても、HTTPSで取得する"""
+    write_works_xlsx(project, [[1001, CRID_URL.replace("https://", "http://")]])
+    result = runner.invoke(app, ["work-file", "import", "works.xlsx"])
+    assert result.exit_code == 0, result.output
+    assert [call[0] for call in requests_get["calls"]] == [f"{CRID_URL}.json"]
+    assert "1件のメタデータファイルを作成しました。" in result.output
 
 
 def test_import_cinii_blocked(project, requests_get, caplog):
