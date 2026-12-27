@@ -612,7 +612,7 @@ def generate(entry, base_url):
     # https://schema.irdb.nii.ac.jp/ja/schema/2.0/41
     if entry.get("holding_agent"):
         holding_agent = ET.SubElement(root, qname("jpcoar", "holdingAgent"))
-        if entry["holding_agent"]["holding_agent_name_identifier"] is not None:
+        if entry["holding_agent"].get("holding_agent_name_identifier"):
             holding_agent_name_identifier = ET.SubElement(
                 holding_agent,
                 qname("jpcoar", "holdingAgentNameIdentifier"),
@@ -625,7 +625,7 @@ def generate(entry, base_url):
             holding_agent_name_identifier.text = entry["holding_agent"][
                 "holding_agent_name_identifier"
             ]["identifier"]
-        for d_name in entry["holding_agent"]["holding_agent_name"]:
+        for d_name in entry["holding_agent"].get("holding_agent_name") or []:
             holding_agent_name = ET.SubElement(
                 holding_agent, qname("jpcoar", "holdingAgentName")
             )
@@ -746,7 +746,7 @@ def add_creator(entry, root):
                         elem_affiliation_identifier.text = affiliation_identifier[
                             "identifier"
                         ]
-                for affiliation_name in affiliation["affiliation_name"]:
+                for affiliation_name in affiliation.get("affiliation_name") or []:
                     elem_affiliation_name = ET.SubElement(
                         elem_affiliation, qname("jpcoar", "affiliationName")
                     )
@@ -845,7 +845,7 @@ def add_contributor(entry, root):
                     elem_affiliation_identifier.text = affiliation_identifier[
                         "identifier"
                     ]
-                for affiliation_name in affiliation["affiliation_name"]:
+                for affiliation_name in affiliation.get("affiliation_name") or []:
                     elem_affiliation_name = ET.SubElement(
                         elem_affiliation, qname("jpcoar", "affiliationName")
                     )
@@ -1101,11 +1101,14 @@ def add_conference(entry, root):
     for d in entry["conference"]:
         # 会議名
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35-.1
-        conference_name = ET.SubElement(conference, qname("jpcoar", "conferenceName"))
-        for d_name in d["conference_name"]:
-            conference_name.text = d_name["conference_name"]
-            if d_name.get("lang") is not None:
-                conference_name.set("xml:lang", d_name["lang"])
+        if d.get("conference_name"):
+            conference_name = ET.SubElement(
+                conference, qname("jpcoar", "conferenceName")
+            )
+            for d_name in d["conference_name"]:
+                conference_name.text = d_name["conference_name"]
+                if d_name.get("lang") is not None:
+                    conference_name.set("xml:lang", d_name["lang"])
 
         # 回次
         # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35-.2

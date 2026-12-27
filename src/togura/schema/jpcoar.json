@@ -77,7 +77,8 @@
             "items": {
               "additionalProperties": false,
               "required": [
-                "identifier"
+                "identifier",
+                "identifier_scheme"
               ],
               "properties": {
                 "identifier": {
@@ -95,6 +96,7 @@
                     "AID",
                     "kakenhi",
                     "Ringgold",
+                    "GRID",
                     "ROR"
                   ]
                 }
@@ -194,7 +196,8 @@
                   "items": {
                     "additionalProperties": false,
                     "required": [
-                      "identifier"
+                      "identifier",
+                      "identifier_scheme"
                     ],
                     "properties": {
                       "identifier": {
@@ -270,9 +273,30 @@
           "name_identifier": {
             "type": "array",
             "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "identifier",
+                "identifier_scheme"
+              ],
               "properties": {
                 "identifier": {
                   "type": "string"
+                },
+                "identifier_scheme": {
+                  "type": "string",
+                  "enum": [
+                    "e-Rad_Researcher",
+                    "NRID",
+                    "ORCID",
+                    "ISNI",
+                    "VIAF",
+                    "AID",
+                    "kakenhi",
+                    "Ringgold",
+                    "GRID",
+                    "ROR"
+                  ]
                 }
               }
             }
@@ -282,6 +306,9 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
+              "required": [
+                "name"
+              ],
               "properties": {
                 "name": {
                   "type": "string"
@@ -367,7 +394,8 @@
                   "items": {
                     "additionalProperties": false,
                     "required": [
-                      "identifier"
+                      "identifier",
+                      "identifier_scheme"
                     ],
                     "properties": {
                       "identifier": {
@@ -389,7 +417,20 @@
                 "affiliation_name": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "lang": {
+                        "type": "string",
+                        "pattern": "^[a-z]{2}(-[A-Za-z]+)?$"
+                      }
+                    }
                   }
                 }
               }
@@ -492,6 +533,9 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "subject"
+        ],
         "properties": {
           "subject": {
             "type": "string"
@@ -530,6 +574,9 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "description"
+        ],
         "properties": {
           "description": {
             "type": "string"
@@ -556,6 +603,9 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "publisher"
+        ],
         "properties": {
           "publisher": {
             "type": "string"
@@ -578,6 +628,9 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
+              "required": [
+                "publisher_name"
+              ],
               "properties": {
                 "publisher_name": {
                   "type": "string"
@@ -594,6 +647,9 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
+              "required": [
+                "publisher_description"
+              ],
               "properties": {
                 "publisher_description": {
                   "type": "string"
@@ -610,6 +666,9 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
+              "required": [
+                "location"
+              ],
               "properties": {
                 "location": {
                   "type": "string"
@@ -626,6 +685,9 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
+              "required": [
+                "publication_place"
+              ],
               "properties": {
                 "publication_place": {
                   "type": "string",
@@ -646,6 +708,10 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "date",
+          "date_type"
+        ],
         "properties": {
           "date": {
             "type": "string"
@@ -672,6 +738,9 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "date"
+        ],
         "properties": {
           "date": {
             "type": "string"
@@ -803,7 +872,8 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "identifier"
+        "identifier",
+        "identifier_type"
       ],
       "properties": {
         "identifier": {
@@ -939,6 +1009,10 @@
           "geo_location_point": {
             "type": "object",
             "additionalProperties": false,
+            "required": [
+              "point_longitude",
+              "point_latitude"
+            ],
             "properties": {
               "point_longitude": {
                 "type": "number"
@@ -979,10 +1053,17 @@
       "type": "array",
       "items": {
         "type": "object",
+        "required": [
+          "funder_name"
+        ],
         "properties": {
           "funder_identifier": {
             "type": "object",
             "additionalProperties": false,
+            "required": [
+              "funder_identifier",
+              "funder_identifier_type"
+            ],
             "properties": {
               "funder_identifier": {
                 "type": "string"
@@ -1064,6 +1145,9 @@
           "award_number": {
             "type": "object",
             "additionalProperties": false,
+            "required": [
+              "award_number"
+            ],
             "properties": {
               "award_number": {
                 "type": "string"
@@ -1104,7 +1188,8 @@
       "items": {
         "type": "object",
         "required": [
-          "identifier"
+          "identifier",
+          "identifier_type"
         ],
         "additionalProperties": false,
         "properties": {
@@ -1128,6 +1213,9 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "source_title"
+        ],
         "properties": {
           "source_title": {
             "type": "string"
@@ -1454,7 +1542,15 @@
       "properties": {
         "holding_agent_name_identifier": {
           "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "identifier",
+            "name_identifier_scheme"
+          ],
           "properties": {
+            "identifier": {
+              "type": "string"
+            },
             "name_identifier_scheme": {
               "type": "string",
               "enum": [
@@ -1573,10 +1669,7 @@
       "additionalProperties": false,
       "properties": {
         "contributor": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
+          "$ref": "#/properties/contributor"
         },
         "identifier": {
           "type": "array",
@@ -1604,16 +1697,86 @@
           }
         },
         "description": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "description",
+              "description_type"
+            ],
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "lang": {
+                "type": "string",
+                "pattern": "^[a-z]{2}(-[A-Za-z]+)?$"
+              },
+              "description_type": {
+                "type": "string",
+                "enum": [
+                  "Abstract",
+                  "Methods",
+                  "TableOfContents",
+                  "TechnicalInfo",
+                  "Other"
+                ]
+              }
+            }
+          }
         },
         "subject": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "subject",
+              "subject_scheme"
+            ],
+            "properties": {
+              "subject": {
+                "type": "string"
+              },
+              "subject_scheme": {
+                "type": "string",
+                "enum": [
+                  "BSH",
+                  "DDC",
+                  "e-Rad_field",
+                  "JEL",
+                  "LCC",
+                  "LCSH",
+                  "MeSH",
+                  "NDC",
+                  "NDLC",
+                  "NDLSH",
+                  "SciVal",
+                  "UDC",
+                  "Other"
+                ]
+              },
+              "subject_uri": {
+                "type": "string",
+                "format": "uri"
+              },
+              "lang": {
+                "type": "string",
+                "pattern": "^[a-z]{2}(-[A-Za-z]+)?$"
+              }
+            }
+          }
         },
         "license": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
+            "required": [
+              "license",
+              "license_type"
+            ],
             "properties": {
               "license": {
                 "type": "string"

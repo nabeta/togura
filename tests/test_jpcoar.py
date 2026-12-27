@@ -380,3 +380,131 @@ def test_affiliation_identifiers(key, affiliation):
     elements = element.findall("jpcoar:nameIdentifier", jpcoar.ns)
     assert [e.text for e in elements] == identifiers
     assert [e.get("nameIdentifierURI") for e in elements] == identifiers
+
+
+@pytest.mark.parametrize("key", ["creator", "contributor"])
+def test_affiliation_without_name(key):
+    """所属の名称は任意の項目のため、記述されていない場合は識別子のみを出力する"""
+    identifier = {"identifier_scheme": "ROR", "identifier": "https://ror.org/1"}
+    root = ET.Element("root")
+    add = {"creator": jpcoar.add_creator, "contributor": jpcoar.add_contributor}[key]
+    add({key: [{"affiliation": [{"name_identifier": [identifier]}]}]}, root)
+
+    element = root.find(f"jpcoar:{key}/jpcoar:affiliation", jpcoar.ns)
+    assert element is not None
+    assert [e.tag for e in element] == [jpcoar.qname("jpcoar", "nameIdentifier")]
+
+
+@pytest.mark.parametrize(
+    ("holding_agent", "expected"),
+    [
+        (
+            {"holding_agent_name": [{"holding_agent_name": "鳥座大学"}]},
+            ["holdingAgentName"],
+        ),
+        (
+            {
+                "holding_agent_name_identifier": {
+                    "identifier": "https://ror.org/1",
+                    "name_identifier_scheme": "ROR",
+                }
+            },
+            ["holdingAgentNameIdentifier"],
+        ),
+    ],
+    ids=["name_only", "identifier_only"],
+)
+def test_generate_holding_agent_optional_items(holding_agent, expected):
+    """所蔵機関の識別子と名称は任意の項目のため、記述された項目のみを出力する"""
+    entry = {
+        "id": 1,
+        "title": [{"title": "題名"}],
+        "type": "other",
+        "holding_agent": holding_agent,
+    }
+    root = jpcoar.generate(entry, "https://example.com/")
+    element = root.find("jpcoar:holdingAgent", jpcoar.ns)
+    assert element is not None
+    assert [e.tag for e in element] == [jpcoar.qname("jpcoar", n) for n in expected]
+
+
+def test_schema_requires_keys_read_by_converter():
+    """jpcoar.py が必ず読み込むキーが、JSON Schemaで定義され必須になっている"""
+    with open(f"{SCHEMA_DIR}/jpcoar.json", encoding="utf-8") as f:
+        properties = json.load(f)["properties"]
+    contributor = properties["contributor"]["items"]["properties"]
+    affiliation = contributor["affiliation"]["items"]["properties"]
+    creator = properties["creator"]["items"]["properties"]
+    creator_affiliation = creator["affiliation"]["items"]["properties"]
+    catalog = properties["catalog"]["properties"]
+    assert catalog["contributor"] == {"$ref": "#/properties/contributor"}
+
+    for schema, required in [
+        (contributor["name_identifier"]["items"], {"identifier", "identifier_scheme"}),
+        (creator["name_identifier"]["items"], {"identifier", "identifier_scheme"}),
+        (affiliation["name_identifier"]["items"], {"identifier", "identifier_scheme"}),
+        (
+            creator_affiliation["name_identifier"]["items"],
+            {"identifier", "identifier_scheme"},
+        ),
+        (affiliation["affiliation_name"]["items"], {"name"}),
+        (
+            properties["holding_agent"]["properties"]["holding_agent_name_identifier"],
+            {"identifier", "name_identifier_scheme"},
+        ),
+        (catalog["description"]["items"], {"description", "description_type"}),
+        (catalog["subject"]["items"], {"subject", "subject_scheme"}),
+    ]:
+        assert set(schema["required"]) == required
+        assert required <= set(schema["properties"])
+        assert schema["additionalProperties"] is False
+
+
+@pytest.mark.parametrize(
+    ("path", "keys"),
+    [
+        ("contributor.[].contributor_name.[]", ["name"]),
+        ("subject.[]", ["subject"]),
+        ("description.[]", ["description"]),
+        ("publisher.[]", ["publisher"]),
+        ("jpcoar_publisher.[].publisher_name.[]", ["publisher_name"]),
+        ("jpcoar_publisher.[].publisher_description.[]", ["publisher_description"]),
+        ("jpcoar_publisher.[].location.[]", ["location"]),
+        ("jpcoar_publisher.[].publication_place.[]", ["publication_place"]),
+        ("date.[]", ["date", "date_type"]),
+        ("dcterms_date.[]", ["date"]),
+        ("identifier_registration", ["identifier_type"]),
+        ("geo_location.[].geo_location_point", ["point_longitude", "point_latitude"]),
+        ("funding_reference.[]", ["funder_name"]),
+        (
+            "funding_reference.[].funder_identifier",
+            ["funder_identifier", "funder_identifier_type"],
+        ),
+        ("funding_reference.[].award_number", ["award_number"]),
+        ("source_identifier.[]", ["identifier_type"]),
+        ("source_title.[]", ["source_title"]),
+        ("catalog.license.[]", ["license", "license_type"]),
+    ],
+)
+def test_schema_requires_keys_by_path(path, keys):
+    """jpcoar.py が必ず読み込むキーが必須になっている（path の [] は配列の要素を表す）"""
+    with open(f"{SCHEMA_DIR}/jpcoar.json", encoding="utf-8") as f:
+        schema = json.load(f)
+    for part in path.split("."):
+        schema = schema["items"] if part == "[]" else schema["properties"][part]
+    assert set(keys) <= set(schema["required"])
+    assert set(keys) <= set(schema["properties"])
+
+
+def test_generate_conference_without_name():
+    """会議名は任意の項目のため、記述されていない場合は出力しない"""
+    entry = {
+        "id": 1,
+        "title": [{"title": "題名"}],
+        "type": "conference paper",
+        "conference": [{"conference_sequence": 3}],
+    }
+    root = jpcoar.generate(entry, "https://example.com/")
+    conference = root.find("jpcoar:conference", jpcoar.ns)
+    assert conference is not None
+    assert [e.tag for e in conference] == [jpcoar.qname("jpcoar", "conferenceSequence")]
