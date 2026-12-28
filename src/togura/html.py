@@ -10,7 +10,7 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader
 from more_itertools import chunked
 from ruamel.yaml import YAML
 
-from togura import collection, iiif, signposting
+from togura import collection, embargo, iiif, signposting
 from togura.config import Config
 
 logger = getLogger(__name__)
@@ -282,7 +282,8 @@ def generate(
             if (output_dir / entry["id"] / iiif.MANIFEST_FILENAME).is_file()
             else None
         )
-        files = entry_files(path)
+        # エンバーゴ期間中の資料のファイルは公開しないため、リンクも表示しない
+        files = [] if embargo.is_under_embargo(entry) else entry_files(path)
         write_html(
             output_dir / entry["id"] / "ro-crate-preview.html",
             env.get_template("show.j2").render(

@@ -13,6 +13,8 @@ from rocrate.model.person import Person
 from rocrate.rocrate import ROCrate
 from ruamel.yaml import YAML
 
+from togura import embargo
+
 # RO-Crate 1.3のJSON-LDのコンテキストでは、sha256 は http://schema.org/sha256 と定義されている
 from togura.fixity import sha256_of
 from togura.jpcoar import DATA_DIR
@@ -33,7 +35,8 @@ def generate(data_dir, output_dir, root, entry=None, file_records=None):
 
     entry は読み込み済みのメタデータ。省略した場合は、data_dir の jpcoar20.yaml を読み込む。
     file_records は計算済みのチェックサム（ファイル名と fixity.FileRecord の辞書）。含まれていない
-    ファイルと、更新日時が変わったファイルのチェックサムは計算する
+    ファイルと、更新日時が変わったファイルのチェックサムは計算する。
+    エンバーゴ期間中の資料は、資料のファイルを含めず、メタデータのみを出力する
     """
     entry_id = os.path.basename(data_dir).split("_")[0]
     if entry is None:
@@ -45,7 +48,8 @@ def generate(data_dir, output_dir, root, entry=None, file_records=None):
 
     # ファイルを追加する。資料のファイルは data サブフォルダに出力し、
     # メタデータのファイル（jpcoar20.xml・jalc.xml・ro-crate-metadata.json）と分ける
-    for file in glob.glob(f"{data_dir}/*"):
+    files = [] if embargo.is_under_embargo(entry) else glob.glob(f"{data_dir}/*")
+    for file in files:
         filename = os.path.basename(file)
         if filename == "jpcoar20.yaml":
             continue

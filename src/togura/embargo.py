@@ -61,6 +61,17 @@ def expired_date(values: list, today: date):
     return value if end <= today else None
 
 
+def is_under_embargo(entry: dict, today: date | None = None) -> bool:
+    """資料がエンバーゴ期間中で、資料のファイルを公開できないか
+
+    access_rights が embargoed access で、利用可能日を過ぎていない資料をエンバーゴ期間中とする。
+    意図せず公開しないよう、利用可能日がない場合と、日付として読み込めない場合も期間中とする
+    """
+    if entry.get("access_rights") != EMBARGOED_ACCESS:
+        return False
+    return expired_date(available_dates(entry), today or date.today()) is None
+
+
 def open_access_text(text: str) -> str:
     """jpcoar20.yaml の内容のうち、access_rights の値のみを open access に置き換える
 
