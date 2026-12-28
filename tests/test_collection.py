@@ -362,6 +362,27 @@ def test_collection_index_pagination(empty_project):
     ]
 
 
+def test_remove_stale_collection_pages(empty_project):
+    """コレクションの資料が減ってページ数が少なくなったら、残った一覧ページを削除する"""
+    for number in range(1, 6):
+        add_entry(empty_project, f"work/_kiyo/{number}_article")
+    public = empty_project / "public"
+    collection_dir = public / "collections/kiyo"
+
+    def page_names():
+        html.generate(empty_project / "work", public, BASE_URL, per_page=2)
+        return sorted(p.name for p in collection_dir.glob("*.html"))
+
+    assert page_names() == ["index.html", "index2.html", "index3.html"]
+    for number in range(1, 4):
+        shutil.rmtree(empty_project / f"work/_kiyo/{number}_article")
+    assert page_names() == ["index.html"]
+    # 資料がなくなっても、1ページ目は残す
+    for number in range(4, 6):
+        shutil.rmtree(empty_project / f"work/_kiyo/{number}_article")
+    assert page_names() == ["index.html"]
+
+
 def test_leftover_removed_collection(project, caplog):
     """最上位のコレクションを work フォルダから削除すると、公開用のフォルダに残ったフォルダを警告する"""
     assert generate().exit_code == 0
@@ -378,10 +399,10 @@ def test_leftover_removed_collection(project, caplog):
 def test_sitemap(project):
     """サイトマップに、コレクションの一覧ページとコレクションの中の資料を含める"""
     (project / "work/_kiyo/_vol1").rename(project / "work/_kiyo/_第1巻")
-    # 2ページ目の一覧ページ
-    (project / "public/collections/kiyo").mkdir(parents=True)
-    (project / "public/collections/kiyo/index2.html").write_text("")
     assert generate().exit_code == 0
+    # 2ページ目の一覧ページ。generate コマンドは不要な一覧ページを削除するため、出力後に作成する
+    (project / "public/collections/kiyo/index2.html").write_text("")
+    sitemap.generate(project / "work", project / "public", BASE_URL)
     root = ET.parse(project / "public/sitemap.xml").getroot()
     locs = []
     for loc in root.iter(f"{{{sitemap.SITEMAP_NS}}}loc"):

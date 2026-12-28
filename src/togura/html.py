@@ -10,7 +10,7 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader
 from more_itertools import chunked
 from ruamel.yaml import YAML
 
-from togura import collection, embargo, iiif, signposting
+from togura import collection, embargo, iiif, signposting, sitemap
 from togura.config import Config
 
 logger = getLogger(__name__)
@@ -117,6 +117,23 @@ def write_html(path: Path, html: str) -> None:
     logger.debug(path)
 
 
+def remove_stale_pages(directory: Path, last_page: int) -> None:
+    """以前に出力した一覧ページのうち、last_page より後のページ（index3.html など）を削除する
+
+    資料が減ってページ数が少なくなったときに、取り下げた資料が載った古い一覧ページを公開し続けないようにする。
+    index03.html など、Toguraが出力しない形式の名前のファイルは削除しない
+    """
+    for name in sitemap.index_pages(directory):
+        number = int(name.removeprefix("index").removesuffix(".html"))
+        if number > last_page and name == f"index{number}.html":
+            path = directory / name
+            path.unlink()
+            logger.warning(
+                f"不要になった一覧ページ {path} を削除しました。"
+                "Webサーバにアップロード済みの場合は、Webサーバからも削除してください。"
+            )
+
+
 def root_path(path: str) -> str:
     """公開用のフォルダの中の path のフォルダから、トップページのフォルダへの相対パス"""
     return "/".join([".."] * len(Path(path).parts))
@@ -151,7 +168,8 @@ def write_collection_pages(
             {**entry, "path": f"{root}/{entry['id']}"}
             for entry in collection_entries.get(path, [])
         ]
-        for page in paginate(entries, per_page) or [Page(1, [], 1)]:
+        pages = paginate(entries, per_page) or [Page(1, [], 1)]
+        for page in pages:
             write_html(
                 collection_dir / collection_page_filename(page.number),
                 env.get_template("collection.j2").render(
@@ -178,6 +196,7 @@ def write_collection_pages(
                     site_name=site_name,
                 ),
             )
+        remove_stale_pages(collection_dir, len(pages))
 
 
 def write_collections_index(
@@ -323,6 +342,8 @@ def generate(
                 site_name=conf.site_name,
             ),
         )
+
+    remove_stale_pages(output_dir, len(pages))
 
     # トップページ（index.html）を出力する。資料がなくても出力する
     write_html(
