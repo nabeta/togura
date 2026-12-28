@@ -77,6 +77,36 @@ def test_generate_recent_entries(site):
     ]
 
 
+def test_generate_removes_stale_index_pages(site, caplog):
+    """資料が減ってページ数が少なくなったら、残った一覧ページを削除する"""
+    data_dir, output_dir = site
+    for i in range(1, 6):
+        add_entry(data_dir, f"{i}_entry")
+    html.generate(data_dir, output_dir, BASE_URL, per_page=2)
+    assert (output_dir / "index3.html").is_file()
+    assert "削除しました" not in caplog.text
+    # Toguraが出力しない名前のファイルは削除しない
+    others = ["index03.html", "index-old.html", "about.html"]
+    for name in others:
+        (output_dir / name).write_text("")
+
+    for i in range(1, 4):
+        shutil.rmtree(data_dir / f"{i}_entry")
+    html.generate(data_dir, output_dir, BASE_URL, per_page=2)
+    assert sorted(p.name for p in output_dir.glob("*.html")) == sorted(
+        ["index.html", "index1.html", *others]
+    )
+    for name in ["index2.html", "index3.html"]:
+        assert f"{output_dir / name} を削除しました" in caplog.text
+
+    # 資料がなくなったら、1ページ目も削除する
+    for i in range(4, 6):
+        shutil.rmtree(data_dir / f"{i}_entry")
+    html.generate(data_dir, output_dir, BASE_URL, per_page=2)
+    assert not (output_dir / "index1.html").exists()
+    assert (output_dir / "index.html").is_file()
+
+
 def test_generate_without_entries(site):
     """資料がなくても、トップページと画像ファイルを出力する"""
     data_dir, output_dir = site
