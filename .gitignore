@@ -9,5 +9,9 @@ dist/
 *.code-workspace
 config.yaml
 
+# Zensicalの出力
+/site/
+/.cache/
+
 # JaLCのXSDスキーマ（テスト用、ローカルのみ）
 tests/jalc/

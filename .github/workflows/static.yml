@@ -39,6 +39,12 @@ jobs:
           cp -a src/togura/samples/* work/
           cp templates/bootstrap.html templates/head_custom.html
           togura generate
+      # ドキュメント（docs フォルダ）を https://nabeta.github.io/togura/docs/ で公開する
+      - name: Build documentation
+        run: |
+          pip install zensical==0.1.8
+          zensical build --clean --strict
+          cp -a site public/docs
       - name: Setup Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact
