@@ -721,6 +721,8 @@ def generate_entry_files(
         raise EntryOutputError(f"以下のメタデータの{e}にエラーがあります。") from e
     except jalc.JalcError as e:
         raise EntryOutputError(str(e)) from e
+    except embargo.DateFormatError as e:
+        raise EntryOutputError(f"以下のメタデータの {e}。") from e
     except (AttributeError, TypeError) as e:
         # 一覧を入力する項目に文字列を入力しているなど、メタデータの構造が正しくない場合。
         # Toguraの不具合の場合もあるため、例外の内容と発生した場所も表示する
@@ -731,6 +733,22 @@ def generate_entry_files(
         ) from e
 
 
+def report_embargoed_files(entries: list[tuple[Path, dict]]) -> None:
+    """エンバーゴ期間中のため、ファイルを公開用のフォルダに出力しなかった資料を表示する"""
+    for path, entry in entries:
+        if not embargo.is_under_embargo(entry) or not fixity.data_files(path):
+            continue
+        typer.echo(
+            f"資料 {path.name} はエンバーゴ期間中のため、ファイルを出力しませんでした。"
+        )
+        if not any(embargo.parse_w3cdtf(d) for d in embargo.available_dates(entry)):
+            logger.warning(
+                f"資料 {path.name} の利用可能日（date_type が Available の date）がないか、"
+                "日付として読み込めないため、エンバーゴ期間の終了を判定できません。"
+                f"利用可能日を入力してください。{path / 'jpcoar20.yaml'}"
+            )
+
+
 def warn_leftover_output(
     output_dir: Path, entries: list[tuple[Path, dict]], collection_paths: list[str]
 ) -> None:
@@ -739,8 +757,17 @@ def warn_leftover_output(
     公開用のフォルダのファイルは削除しない
     """
     entry_ids = {entry["id"] for _, entry in entries}
+    embargoed_ids = {
+        entry["id"] for _, entry in entries if embargo.is_under_embargo(entry)
+    }
     for entry_id in sorted(entry_ids):
         for name in verify.leftover_data_files(output_dir, entry_id):
+            if entry_id in embargoed_ids:
+                logger.warning(
+                    f"公開用のフォルダに、エンバーゴ期間中の資料のファイル public/{entry_id}/{name} が残っています。"
+                    "このファイルを削除し、Webサーバからも削除してください。"
+                )
+                continue
             logger.warning(
                 f"公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
                 "公開を取りやめる場合は、このファイルを削除し、Webサーバからも削除してください。"
@@ -850,6 +877,7 @@ def generate(
                 "それまで、public フォルダのファイルはWebサーバにアップロードしないでください。"
             )
         exit_if_errors(output_errors + copy_errors)
+        report_embargoed_files(entries)
         warn_leftover_output(output_dir, entries, collection.public_paths(data_dir))
 
         html.generate(

@@ -74,8 +74,8 @@ def check_entry_output(output_dir: Path, entry_id: str) -> list[str]:
 def leftover_data_files(output_dir: Path, entry_id: str) -> list[str]:
     """公開用のフォルダの data サブフォルダにあるのに、RO-Crateのメタデータにないファイル
 
-    work フォルダの資料のフォルダから削除したファイルが残っているもの。名前が . で始まる
-    隠しファイルは対象外とする
+    work フォルダの資料のフォルダから削除したファイルや、エンバーゴ期間中の資料のファイルが
+    残っているもの。名前が . で始まる隠しファイルは対象外とする
     """
     entry_output_dir = output_dir / entry_id
     data_dir = entry_output_dir / DATA_DIR
@@ -225,7 +225,7 @@ def check_public(root: Path, entry_ids: set[str] | None, report: Report) -> None
         report.errors.extend(check_entry_output(output_dir, entry_id))
         for name in leftover_data_files(output_dir, entry_id):
             report.warnings.append(
-                f"公開用のフォルダに、work フォルダにないファイル public/{entry_id}/{name} があります。"
+                f"公開用のフォルダに、work フォルダにないか、エンバーゴ期間中のファイル public/{entry_id}/{name} があります。"
             )
     for entry_id in leftover_entry_dirs(output_dir, work_ids):
         if entry_ids is None or entry_id in entry_ids:

@@ -5,6 +5,8 @@ import os
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin, urlparse
 
+from togura import embargo
+
 # 公開用のフォルダ（public/<登録番号>）で、資料のファイルを保存するサブフォルダの名前
 DATA_DIR = "data"
 
@@ -1243,7 +1245,9 @@ def add_file(entry, root):
 
 
 def add_directory_file(data_dir, entry, root, base_url):
-    """実ファイルの情報をメタデータに追加する"""
+    """実ファイルの情報をメタデータに追加する。エンバーゴ期間中の資料には追加しない"""
+    if embargo.is_under_embargo(entry):
+        return
     for file in glob.glob(f"{data_dir}/*"):
         filename = os.path.basename(file)
         if filename == "jpcoar20.yaml":

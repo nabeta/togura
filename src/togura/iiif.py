@@ -8,6 +8,7 @@ from urllib.parse import urljoin
 
 from PIL import Image, UnidentifiedImageError
 
+from togura import embargo
 from togura.jpcoar import DATA_DIR
 
 logger = logging.getLogger(__name__)
@@ -126,11 +127,11 @@ def build_manifest(entry: dict, images: list, base_url: str) -> dict:
 def generate(data_dir, output_dir, entry: dict, base_url: str) -> Path | None:
     """資料のフォルダに画像ファイルがあれば、マニフェストを jpcoar20.xml と同じフォルダに出力する
 
-    画像ファイルがなければ出力せず、以前に出力したマニフェストがあれば削除する。
+    画像ファイルがない場合と、資料がエンバーゴ期間中の場合は出力せず、以前に出力したマニフェストがあれば削除する。
     出力したマニフェストのパスを返す（出力しなかった場合は None）
     """
     manifest_path = Path(output_dir) / str(entry["id"]) / MANIFEST_FILENAME
-    images = image_files(Path(data_dir))
+    images = [] if embargo.is_under_embargo(entry) else image_files(Path(data_dir))
     if not images:
         manifest_path.unlink(missing_ok=True)
         return None
