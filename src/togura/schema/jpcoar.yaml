@@ -10,10 +10,8 @@ properties:
   id:
     type: integer
 
-  # タイトル
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/1
   title:
-    "$comment": タイトル
+    description: "タイトル https://schema.irdb.nii.ac.jp/ja/schema/2.0/1"
     type: array
     items:
       type: object
@@ -37,10 +35,8 @@ properties:
             - ja-Kana
             - ja-Latn
 
-  # その他のタイトル
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/2
   alternative:
-    "$comment": その他のタイトル
+    description: "その他のタイトル https://schema.irdb.nii.ac.jp/ja/schema/2.0/2"
     type: array
     items:
       type: object
@@ -54,9 +50,8 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 作成者
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/3
   creator:
+    description: "作成者 https://schema.irdb.nii.ac.jp/ja/schema/2.0/3"
     type: array
     items:
       type: object
@@ -182,9 +177,8 @@ properties:
                       type: string
                       pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 寄与者
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/4
   contributor:
+    description: "寄与者 https://schema.irdb.nii.ac.jp/ja/schema/2.0/4"
     type: array
     items:
       type: object
@@ -329,9 +323,8 @@ properties:
                       type: string
                       pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # アクセス権
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/5
   access_rights:
+    description: "アクセス権 https://schema.irdb.nii.ac.jp/ja/schema/2.0/5"
     type: string
     enum:
       - embargoed access
@@ -339,9 +332,8 @@ properties:
       - open access
       - restricted access
 
-  # 権利情報
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/6
   rights:
+    description: "権利情報 https://schema.irdb.nii.ac.jp/ja/schema/2.0/6"
     type: array
     items:
       type: object
@@ -356,17 +348,15 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 権利者情報
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7
   rights_holder:
+    description: "権利者情報 https://schema.irdb.nii.ac.jp/ja/schema/2.0/7"
     type: array
     items:
       type: object
       additionalProperties: false
       properties:
-        # 権利者識別子
-        # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.1
         name_identifier:
+          description: "権利者識別子 https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.1"
           type: array
           items:
             type: object
@@ -391,9 +381,8 @@ properties:
                   - Ringgold
                   - GRID
                   - ROR
-        # 権利者名
-        # https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.2
         rights_holder_name:
+          description: "権利者名 https://schema.irdb.nii.ac.jp/ja/schema/2.0/7-.2"
           type: array
           items:
             type: object
@@ -407,9 +396,8 @@ properties:
                 type: string
                 pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 主題
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/8
   subject:
+    description: "主題 https://schema.irdb.nii.ac.jp/ja/schema/2.0/8"
     type: array
     items:
       type: object
@@ -442,9 +430,8 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 内容記述
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/9
   description:
+    description: "内容記述 https://schema.irdb.nii.ac.jp/ja/schema/2.0/9"
     type: array
     items:
       type: object
@@ -466,9 +453,8 @@ properties:
             - TechnicalInfo
             - Other
 
-  # 出版者
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/10
   publisher:
+    description: "出版者 https://schema.irdb.nii.ac.jp/ja/schema/2.0/10"
     type: array
     items:
       type: object
@@ -482,9 +468,8 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 出版者情報
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/11
   jpcoar_publisher:
+    description: "出版者情報 https://schema.irdb.nii.ac.jp/ja/schema/2.0/11"
     type: array
     items:
       type: object
@@ -544,9 +529,8 @@ properties:
                 type: string
                 pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 日付
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/12
   date:
+    description: "日付 https://schema.irdb.nii.ac.jp/ja/schema/2.0/12"
     type: array
     items:
       type: object
@@ -570,9 +554,8 @@ properties:
             - Updated
             - Valid
 
-  # 日付（リテラル）
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/13
   dcterms_date:
+    description: "日付（リテラル） https://schema.irdb.nii.ac.jp/ja/schema/2.0/13"
     type: array
     items:
       type: object
@@ -586,17 +569,15 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 言語
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/14
   language:
+    description: "言語 https://schema.irdb.nii.ac.jp/ja/schema/2.0/14"
     type: array
     items:
       type: string
       pattern: "^[a-z]{3}$"
 
-  # 資源タイプ
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/15
   type:
+    description: "資源タイプ https://schema.irdb.nii.ac.jp/ja/schema/2.0/15"
     type: string
     enum:
       - conference paper
@@ -674,14 +655,12 @@ properties:
       - workflow
       - other
 
-  # バージョン情報
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/16
   version:
+    description: "バージョン情報 https://schema.irdb.nii.ac.jp/ja/schema/2.0/16"
     type: string
 
-  # 出版タイプ
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/17
   text_version:
+    description: "出版タイプ https://schema.irdb.nii.ac.jp/ja/schema/2.0/17"
     type: string
     enum:
       - AO
@@ -693,9 +672,8 @@ properties:
       - EVoR
       - NA
 
-  # 識別子
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/18
   identifier:
+    description: "識別子 https://schema.irdb.nii.ac.jp/ja/schema/2.0/18"
     type: array
     items:
       type: string
@@ -706,9 +684,8 @@ properties:
         type: string
         format: uri
 
-  # ID登録
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/19
   identifier_registration:
+    description: "ID登録 https://schema.irdb.nii.ac.jp/ja/schema/2.0/19"
     type: object
     additionalProperties: false
     required:
@@ -724,9 +701,8 @@ properties:
           - Crossref
           - DataCite
 
-  # 関連情報
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/20
   relation:
+    description: "関連情報 https://schema.irdb.nii.ac.jp/ja/schema/2.0/20"
     type: array
     items:
       type: object
@@ -801,9 +777,8 @@ properties:
                 type: string
                 pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 時間的範囲
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/21
   temporal:
+    description: "時間的範囲 https://schema.irdb.nii.ac.jp/ja/schema/2.0/21"
     type: array
     items:
       type: object
@@ -817,9 +792,8 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 位置情報
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/22
   geo_location:
+    description: "位置情報 https://schema.irdb.nii.ac.jp/ja/schema/2.0/22"
     type: array
     items:
       type: object
@@ -865,9 +839,8 @@ properties:
           items:
             type: string
 
-  # 助成情報
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/23
   funding_reference:
+    description: "助成情報 https://schema.irdb.nii.ac.jp/ja/schema/2.0/23"
     type: array
     items:
       type: object
@@ -961,9 +934,8 @@ properties:
                 type: string
                 pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 収録物識別子
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/24
   source_identifier:
+    description: "収録物識別子 https://schema.irdb.nii.ac.jp/ja/schema/2.0/24"
     type: array
     items:
       type: object
@@ -982,9 +954,8 @@ properties:
             - ISSN
             - NCID
 
-  # 収録物名
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/25
   source_title:
+    description: "収録物名 https://schema.irdb.nii.ac.jp/ja/schema/2.0/25"
     type: array
     items:
       type: object
@@ -998,39 +969,32 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 巻
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/26
   volume:
+    description: "巻 https://schema.irdb.nii.ac.jp/ja/schema/2.0/26"
     type: string
 
-  # 号
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/27
   issue:
+    description: "号 https://schema.irdb.nii.ac.jp/ja/schema/2.0/27"
     type: string
 
-  # ページ数
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/28
   num_pages:
+    description: "ページ数 https://schema.irdb.nii.ac.jp/ja/schema/2.0/28"
     type: integer
 
-  # 開始ページ
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/29
   page_start:
+    description: "開始ページ https://schema.irdb.nii.ac.jp/ja/schema/2.0/29"
     type: string
 
-  # 終了ページ
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/30
   page_end:
+    description: "終了ページ https://schema.irdb.nii.ac.jp/ja/schema/2.0/30"
     type: string
 
-  # 学位授与番号
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/31
   dissertation_number:
+    description: "学位授与番号 https://schema.irdb.nii.ac.jp/ja/schema/2.0/31"
     type: string
 
-  # 学位名
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/32
   degree_name:
+    description: "学位名 https://schema.irdb.nii.ac.jp/ja/schema/2.0/32"
     type: array
     items:
       type: object
@@ -1044,14 +1008,12 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 学位授与年月日
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/33
   date_granted:
+    description: "学位授与年月日 https://schema.irdb.nii.ac.jp/ja/schema/2.0/33"
     type: string
 
-  # 学位授与機関
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/34
   degree_grantor:
+    description: "学位授与機関 https://schema.irdb.nii.ac.jp/ja/schema/2.0/34"
     type: array
     items:
       type: object
@@ -1098,9 +1060,8 @@ properties:
                 type: string
                 pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 会議記述
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/35
   conference:
+    description: "会議記述 https://schema.irdb.nii.ac.jp/ja/schema/2.0/35"
     type: array
     items:
       type: object
@@ -1199,9 +1160,8 @@ properties:
               type: string
               pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 版
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/36
   edition:
+    description: "版 https://schema.irdb.nii.ac.jp/ja/schema/2.0/36"
     type: array
     items:
       type: object
@@ -1215,9 +1175,8 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 部編名
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/37
   volume_title:
+    description: "部編名 https://schema.irdb.nii.ac.jp/ja/schema/2.0/37"
     type: array
     items:
       type: object
@@ -1231,16 +1190,14 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 原文の言語
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/38
   original_language:
+    description: "原文の言語 https://schema.irdb.nii.ac.jp/ja/schema/2.0/38"
     type: array
     items:
       type: string
 
-  # 大きさ
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/39
   extent:
+    description: "大きさ https://schema.irdb.nii.ac.jp/ja/schema/2.0/39"
     type: array
     items:
       type: object
@@ -1254,9 +1211,8 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 物理的形態
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/40
   format:
+    description: "物理的形態 https://schema.irdb.nii.ac.jp/ja/schema/2.0/40"
     type: array
     items:
       type: object
@@ -1270,9 +1226,8 @@ properties:
           type: string
           pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # 所蔵機関
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/41
   holding_agent:
+    description: "所蔵機関 https://schema.irdb.nii.ac.jp/ja/schema/2.0/41"
     type: object
     additionalProperties: false
     properties:
@@ -1313,14 +1268,12 @@ properties:
               type: string
               pattern: "^[a-z]{2}(-[A-Za-z]+)?$"
 
-  # データセットシリーズ
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/42
   dataset_series:
+    description: "データセットシリーズ https://schema.irdb.nii.ac.jp/ja/schema/2.0/42"
     type: boolean
 
-  # ファイル情報
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/43
   file:
+    description: "ファイル情報 https://schema.irdb.nii.ac.jp/ja/schema/2.0/43"
     type: array
     items:
       type: object
@@ -1373,9 +1326,8 @@ properties:
         version:
           type: string
 
-  # カタログ
-  # https://schema.irdb.nii.ac.jp/ja/schema/2.0/44
   catalog:
+    description: "カタログ https://schema.irdb.nii.ac.jp/ja/schema/2.0/44"
     type: object
     additionalProperties: false
     properties:
