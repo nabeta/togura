@@ -250,7 +250,19 @@ def test_generate_without_date_from(project):
     assert [c[0] for c in changes(cl)] == ["1/jpcoar20.xml", "2/jpcoar20.xml"]
 
 
-@pytest.mark.parametrize("value", ["2025/01/01", "2025-13-01", "yesterday"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2025/01/01",
+        "2025-13-01",
+        "2025-1-1",
+        "20250101",
+        "2025-01-01T00:00:00Z",
+        "２０２５-０１-０１",
+        "yesterday",
+        "",
+    ],
+)
 def test_generate_invalid_date_from(project, value):
     result = runner.invoke(app, ["generate", "--date-from", value])
     assert result.exit_code == 2

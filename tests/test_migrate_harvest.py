@@ -133,3 +133,64 @@ def test_migrate_command_metadata_prefix(
     args = ["migrate", "--base-url", BASE_URL, "--export-dir", "x", *options]
     assert CliRunner().invoke(app, args).exit_code == 0
     assert [q["metadataPrefix"] for q in server.queries] == [expected]
+
+
+def test_migrate_command_dates(server, tmp_path, monkeypatch):
+    """YYYY-MM-DD 形式の日付を、そのまま移行元に送る"""
+    server.responses = [page(1)]
+    monkeypatch.chdir(tmp_path)
+    args = ["migrate", "--base-url", BASE_URL, "--export-dir", "x"]
+    dates = ["--date-from", "2025-08-01", "--date-until", "2025-08-31"]
+    result = CliRunner().invoke(app, [*args, *dates])
+    assert result.exit_code == 0, result.output
+    assert [(q["from"], q["until"]) for q in server.queries] == [
+        ("2025-08-01", "2025-08-31")
+    ]
+
+
+@pytest.mark.parametrize("option", ["--date-from", "--date-until"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2025-08-01T00:00:00Z",
+        "2025/08/01",
+        "20250801",
+        "2025-8-1",
+        "2025-08",
+        "2025-02-30",
+        "２０２５-０８-０１",
+        "yesterday",
+        "",
+    ],
+)
+def test_migrate_command_rejects_invalid_dates(server, option, value):
+    args = ["migrate", "--base-url", BASE_URL, "--export-dir", "x", option, value]
+    assert CliRunner().invoke(app, args).exit_code == 2
+    assert server.queries == []
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--date-from", "2025-09-01", "--date-until", "2025-08-31"],
+        # 片方のみを指定した場合は、もう片方の初期値と比較する
+        ["--date-from", "9999-12-31"],
+        ["--date-until", "2000-01-01"],
+    ],
+)
+def test_migrate_command_rejects_date_from_after_date_until(server, options):
+    args = ["migrate", "--base-url", BASE_URL, "--export-dir", "x", *options]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 2
+    assert "開始日" in result.output
+    assert server.queries == []
+
+
+def test_migrate_command_same_date_from_and_date_until(server, tmp_path, monkeypatch):
+    """開始日と終了日が同じ場合は、その日の資料を移行する"""
+    server.responses = [page(1)]
+    monkeypatch.chdir(tmp_path)
+    args = ["migrate", "--base-url", BASE_URL, "--export-dir", "x"]
+    dates = ["--date-from", "2025-08-01", "--date-until", "2025-08-01"]
+    result = CliRunner().invoke(app, [*args, *dates])
+    assert result.exit_code == 0, result.output
