@@ -27,7 +27,7 @@ nav = [
   { "運用" = [
     { "テンプレート・ロゴの変更" = "customize.md" },
     { "XMLファイルの出力チェック" = "validate.md" },
-    { "リポジトリの保守" = "maintenance.md" },
+    { "リポジトリのメンテナンス" = "maintenance.md" },
     { "エラーへの対応" = "troubleshooting.md" },
     { "他の機関リポジトリからの移行" = "migrate.md" },
   ] },
