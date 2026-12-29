@@ -227,7 +227,7 @@ def test_verify(project):
     assert all(file.is_relative_to(project / "public/2") for file in files)
 
 
-def test_check_expired_embargo(project):
+def test_embargo(project):
     path = project / "work/_kiyo/2_article/jpcoar20.yaml"
     yaml = YAML()
     with open(path, encoding="utf-8") as f:
@@ -236,12 +236,12 @@ def test_check_expired_embargo(project):
     entry["date"] = [{"date": "2020-01-01", "date_type": "Available"}]
     with open(path, "w", encoding="utf-8") as f:
         yaml.dump(entry, f)
-    result = runner.invoke(app, ["check-expired-embargo"])
+    result = runner.invoke(app, ["embargo", "check"])
     assert "_kiyo/2_article/jpcoar20.yaml" in result.output
-    # --update で、コレクションの中の資料も更新する
-    result = runner.invoke(app, ["check-expired-embargo", "--update"])
+    # embargo update で、コレクションの中の資料も更新する
+    result = runner.invoke(app, ["embargo", "update"])
     assert result.exit_code == 0, result.output
-    assert runner.invoke(app, ["check-expired-embargo"]).output == ""
+    assert runner.invoke(app, ["embargo", "check"]).output == ""
 
 
 def test_import_skips_entry_in_collection(project):

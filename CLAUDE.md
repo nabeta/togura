@@ -31,7 +31,7 @@ Prefer the LSP tool (`ty` server, from the `astral` plugin) over grep for Python
 
 ## Architecture
 
-- `src/togura/cli.py` — CLI entry point (`togura = "togura.cli:app"`) and the implementation of its commands: `setup`, `generate`, `migrate`, `check-expired-embargo`, `validate`, and the `work-file` sub-app.
+- `src/togura/cli.py` — CLI entry point (`togura = "togura.cli:app"`) and the implementation of its commands: `setup`, `generate`, `migrate`, `validate`, and the `work-file` and `embargo` (`check` / `update`) sub-apps. `check-expired-embargo` is a hidden, deprecated alias for the `embargo` commands.
 - `src/togura/migrate.py` — harvests JPCOAR XML over OAI-PMH (`oaipmh_scythe.Scythe`) and writes one `jpcoar20.yaml` per record. Inverse of `jpcoar.py`.
 - `src/togura/jpcoar.py` — converts `jpcoar20.yaml` to JPCOAR 2.0 XML.
 - `src/togura/jalc.py`, `ro_crate.py`, `resourcesync.py`, `html.py` — other output formats; `templates/` holds the HTML templates.
