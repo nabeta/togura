@@ -980,6 +980,11 @@ def migrate(
 ):
     """
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
+
+    \b
+    例: 2025年8月に登録・更新された資料を another フォルダに保存する
+      togura migrate --base-url https://another.repo.example.ac.jp/oai \\
+        --export-dir another --date-from 2025-08-01 --date-until 2025-08-31
     """
 
     # どちらも YYYY-MM-DD 形式であることを確認済みのため、文字列のまま比較できる
