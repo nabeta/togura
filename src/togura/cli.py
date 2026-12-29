@@ -50,9 +50,6 @@ XML_INVALID_CHARACTER = re.compile(
 work_file_app = typer.Typer(help="資料の情報のファイルを作成します")
 app.add_typer(work_file_app, name="work-file")
 
-embargo_app = typer.Typer(help="エンバーゴ期間が終了している資料の確認と更新を行います")
-app.add_typer(embargo_app, name="embargo")
-
 
 def version_callback(value: bool):
     if value:
@@ -1064,39 +1061,37 @@ def update_to_open_access(files: list[Path]) -> None:
             f.write(text)
 
 
-# embargo コマンドの --dir オプション
-EmbargoDir = Annotated[
-    str,
-    typer.Option("--dir", help="対象のフォルダ（資料の一式が保存されているフォルダ）"),
-]
+@app.command()
+def update_embargo(
+    work_dir: Annotated[
+        str,
+        typer.Option(
+            "--dir", help="対象のフォルダ（資料の一式が保存されているフォルダ）"
+        ),
+    ] = "work",
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run", help="対象の資料の一覧のみを出力し、ファイルは変更しません"
+        ),
+    ] = False,
+):
+    """
+    エンバーゴ期間が終了している資料の access_rights を open access に更新します。
 
-
-def expired_entries(work_dir: str) -> list[tuple[Path, object]]:
-    """--dir で指定したフォルダの、エンバーゴ期間が終了している資料の一覧を返す"""
+    対象の資料の jpcoar20.yaml を書き換え、書き換えた資料の一覧を出力します。
+    """
     work_path = Path(work_dir)
     if not work_path.is_dir():
         exit_with_error(f"フォルダ {work_dir} がありません。")
-    return find_expired_embargo(work_path)
 
-
-@embargo_app.command("check")
-def embargo_check(work_dir: EmbargoDir = "work"):
-    """
-    エンバーゴ期間が終了している資料の一覧を出力します。ファイルは変更しません。
-    """
-    for file, expired_date in expired_entries(work_dir):
-        typer.echo(f"{expired_date}\t{file}")
-
-
-@embargo_app.command("update")
-def embargo_update(work_dir: EmbargoDir = "work"):
-    """
-    エンバーゴ期間が終了している資料の jpcoar20.yaml の access_rights を open access に書き換え、書き換えた資料の一覧を出力します。
-    """
-    expired = expired_entries(work_dir)
-    update_to_open_access([file for file, _ in expired])
+    expired = find_expired_embargo(work_path)
+    if not dry_run:
+        update_to_open_access([file for file, _ in expired])
     for file, expired_date in expired:
         typer.echo(f"{expired_date}\t{file}")
+    if dry_run:
+        return
     # 標準出力には一覧のみを出力する
     if not expired:
         typer.echo("エンバーゴ期間が終了している資料はありません。", err=True)
@@ -1110,24 +1105,23 @@ def embargo_update(work_dir: EmbargoDir = "work"):
 
 @app.command(hidden=True)
 def check_expired_embargo(
-    work_dir: EmbargoDir = "work",
+    work_dir: Annotated[
+        str, typer.Option("--dir", help="ファイルの保存先のディレクトリ")
+    ] = "work",
     update: Annotated[
         bool, typer.Option("--update", help="メタデータを更新する")
     ] = False,
 ):
     """
-    以前のバージョンとの互換性のためのコマンドです。embargo check、embargo update を使用してください。
+    以前のバージョンとの互換性のためのコマンドです。update-embargo を使用してください。
     """
-    new_command = "togura embargo update" if update else "togura embargo check"
+    new_command = "togura update-embargo" + ("" if update else " --dry-run")
     typer.echo(
         "警告: check-expired-embargo コマンドは今後のバージョンで廃止します。"
         f"代わりに {new_command} コマンドを使用してください。",
         err=True,
     )
-    if update:
-        embargo_update(work_dir)
-    else:
-        embargo_check(work_dir)
+    update_embargo(work_dir, dry_run=not update)
 
 
 class ValidateFormat(str, Enum):

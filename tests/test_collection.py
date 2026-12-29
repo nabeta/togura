@@ -236,12 +236,12 @@ def test_embargo(project):
     entry["date"] = [{"date": "2020-01-01", "date_type": "Available"}]
     with open(path, "w", encoding="utf-8") as f:
         yaml.dump(entry, f)
-    result = runner.invoke(app, ["embargo", "check"])
+    result = runner.invoke(app, ["update-embargo", "--dry-run"])
     assert "_kiyo/2_article/jpcoar20.yaml" in result.output
-    # embargo update で、コレクションの中の資料も更新する
-    result = runner.invoke(app, ["embargo", "update"])
+    # --dry-run を指定しなければ、コレクションの中の資料も更新する
+    result = runner.invoke(app, ["update-embargo"])
     assert result.exit_code == 0, result.output
-    assert runner.invoke(app, ["embargo", "check"]).output == ""
+    assert runner.invoke(app, ["update-embargo", "--dry-run"]).output == ""
 
 
 def test_import_skips_entry_in_collection(project):
