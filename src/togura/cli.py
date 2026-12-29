@@ -785,13 +785,30 @@ def warn_leftover_output(
         )
 
 
+def validate_date(value: str | None) -> str | None:
+    """値が YYYY-MM-DD 形式の実在する日付であることを確認する（指定がない場合は確認しない）"""
+    if value is None:
+        return None
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        parsed = None
+    # strptime は「2025-8-1」や全角数字も受け付けるため、元の値と一致することも確認する
+    if parsed != value:
+        raise typer.BadParameter(
+            f"{value!r} は正しい日付ではありません。YYYY-MM-DD 形式（例: 2025-08-01）で指定してください。"
+        )
+    return value
+
+
 @app.command()
 def generate(
     date_from: Annotated[
-        datetime | None,
+        str | None,
         typer.Option(
             "--date-from",
-            formats=["%Y-%m-%d"],
+            metavar="YYYY-MM-DD",
+            callback=validate_date,
             help="ResourceSyncの変更リスト（changelist.xml）に含める変更の開始日（YYYY-MM-DD）",
         ),
     ] = None,
@@ -896,7 +913,11 @@ def generate(
                 trash_dir,
                 base_url,
                 data_dir=data_dir,
-                date_from=date_from.astimezone() if date_from else None,
+                date_from=(
+                    datetime.strptime(date_from, "%Y-%m-%d").astimezone()
+                    if date_from
+                    else None
+                ),
             )
             for message in sitemap.generate(data_dir, output_dir, base_url):
                 logger.warning(message)
@@ -913,12 +934,16 @@ def migrate(
     date_from: str = typer.Option(
         (datetime.now().astimezone() - timedelta(days=30)).strftime("%Y-%m-%d"),
         "--date-from",
-        help="移行対象の開始日",
+        metavar="YYYY-MM-DD",
+        callback=validate_date,
+        help="移行対象の開始日（YYYY-MM-DD）",
     ),
     date_until: str = typer.Option(
         datetime.now().astimezone().strftime("%Y-%m-%d"),
         "--date-until",
-        help="移行対象の終了日",
+        metavar="YYYY-MM-DD",
+        callback=validate_date,
+        help="移行対象の終了日（YYYY-MM-DD）",
     ),
     metadata_prefix: str = typer.Option(
         "jpcoar_2.0",
@@ -956,6 +981,14 @@ def migrate(
     """
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
     """
+
+    # どちらも YYYY-MM-DD 形式であることを確認済みのため、文字列のまま比較できる
+    if date_from > date_until:
+        raise typer.BadParameter(
+            f"開始日（{date_from}）が終了日（{date_until}）よりも後になっています。"
+            "終了日と同じか、それより前の日付を指定してください。",
+            param_hint="'--date-from'",
+        )
 
     try:
         problems = migrate_repository.migrate(
