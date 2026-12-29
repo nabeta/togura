@@ -15,6 +15,7 @@ nav = [
   { "はじめに" = [
     { "インストールと初期設定" = "install.md" },
     { "VSCodeを使ったメタデータの編集" = "vscode.md" },
+    { "アップデート" = "update.md" },
   ] },
   { "資料の登録と公開" = [
     { "資料の登録" = "register.md" },
@@ -26,9 +27,9 @@ nav = [
   { "運用" = [
     { "テンプレート・ロゴの変更" = "customize.md" },
     { "XMLファイルの出力チェック" = "validate.md" },
-    { "他の機関リポジトリからの移行" = "migrate.md" },
-    { "保守と更新" = "maintenance.md" },
+    { "リポジトリのメンテナンス" = "maintenance.md" },
     { "エラーへの対応" = "troubleshooting.md" },
+    { "他の機関リポジトリからの移行" = "migrate.md" },
   ] },
   { "その他" = [
     { "開発者向け情報" = "development.md" },
