@@ -991,11 +991,12 @@ def check_publish_destination(destination: str, from_config: bool) -> None:
         )
 
 
-def check_embargoed_output(data_dir: Path, output_dir: Path) -> list[str]:
-    """エンバーゴ期間中の資料のファイルが公開用のフォルダにあれば、エラーの一覧を返す
+def check_publish_output(data_dir: Path, output_dir: Path) -> list[str]:
+    """公開してはならない可能性があるファイルが公開用のフォルダにあれば、エラーの一覧を返す
 
-    generate コマンドの実行後にエンバーゴ期間を設定した場合も検出できるよう、
-    出力済みのメタデータではなく work フォルダのメタデータで判定する
+    - エンバーゴ期間中の資料のファイル: generate コマンドの実行後にエンバーゴ期間を設定した場合も
+      検出できるよう、出力済みのメタデータではなく work フォルダのメタデータで判定する
+    - work フォルダにない資料のフォルダ: 取り下げた資料か、エンバーゴ期間中の資料かを判定できない
     """
     paths = [
         path
@@ -1011,14 +1012,31 @@ def check_embargoed_output(data_dir: Path, output_dir: Path) -> list[str]:
         for file in sorted((output_dir / entry["id"] / verify.DATA_DIR).rglob("*"))
         if not file.is_dir() and file.name != ".DS_Store"
     ]
-    if not files:
-        return []
-    return [
-        "公開用のフォルダに、エンバーゴ期間中の資料のファイルがあるため、アップロードを中止しました。"
-        "以下のファイルを削除し、togura generate コマンドを実行してから、再度 publish コマンドを実行してください。"
-        "すでにアップロードしている場合は、Webサーバからも削除してください。\n"
-        + "\n".join(files)
+    # 利用者が独自に作成したフォルダ（css など）は対象外とし、登録番号のフォルダのみを確認する
+    leftover_dirs = [
+        f"{output_dir.name}/{name}"
+        for name in verify.leftover_entry_dirs(
+            output_dir, {entry["id"] for _, entry in entries}
+        )
+        if re.fullmatch(r"[0-9]+", name)
     ]
+    errors = []
+    if files:
+        errors.append(
+            "公開用のフォルダに、エンバーゴ期間中の資料のファイルがあるため、アップロードを中止しました。"
+            "以下のファイルを削除し、togura generate コマンドを実行してから、再度 publish コマンドを実行してください。"
+            "すでにアップロードしている場合は、Webサーバからも削除してください。\n"
+            + "\n".join(files)
+        )
+    if leftover_dirs:
+        errors.append(
+            "公開用のフォルダに、work フォルダにない資料のフォルダがあるため、アップロードを中止しました。"
+            "資料を取り下げた場合は、以下のフォルダを削除し、Webサーバからも削除してください。"
+            "公開を続ける場合は、資料のフォルダを work フォルダに戻してください。"
+            "その後、togura generate コマンドを実行してから、再度 publish コマンドを実行してください。\n"
+            + "\n".join(leftover_dirs)
+        )
+    return errors
 
 
 @app.command()
@@ -1080,7 +1098,7 @@ def publish(
             "https://rclone.org/install/ の手順に沿ってインストールしてください。"
         )
 
-    exit_if_errors(check_embargoed_output(data_dir, output_dir))
+    exit_if_errors(check_publish_output(data_dir, output_dir))
 
     command = [rclone, "sync" if delete else "copy", "--exclude", ".DS_Store"]
     if dry_run:

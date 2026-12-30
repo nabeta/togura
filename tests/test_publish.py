@@ -146,6 +146,27 @@ def test_publish_expired_embargo(project):
     assert command is not None
 
 
+@pytest.mark.parametrize("args", [[], ["--delete"], ["--dry-run"]])
+def test_publish_leftover_entry_dir(project, args):
+    """work フォルダにない資料のフォルダが残っていれば、アップロードしない"""
+    add_embargoed_entry(project, date.today() - timedelta(days=2))
+    (project / "public" / "2").mkdir()
+    (project / "public" / "30").mkdir()
+    result, command = publish(*args)
+    assert result.exit_code == 1
+    assert result.output.splitlines()[-2:] == ["public/2", "public/30"]
+    assert command is None
+
+
+def test_publish_other_dirs(project):
+    """資料以外のフォルダ（Toguraが出力するものと、独自に作成したもの）はエラーにしない"""
+    for name in [".well-known", "images", "collections", "css"]:
+        (project / "public" / name).mkdir()
+    result, command = publish()
+    assert result.exit_code == 0, result.output
+    assert command is not None
+
+
 def test_publish_without_work(project):
     (project / "work").rmdir()
     result, command = publish()
