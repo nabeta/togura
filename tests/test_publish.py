@@ -1,9 +1,13 @@
 """togura publish コマンドのテスト"""
 
+import shutil
 import subprocess
+from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from togura.cli import app
@@ -11,6 +15,15 @@ from togura.cli import app
 runner = CliRunner()
 RCLONE = "/usr/bin/rclone"
 DESTINATION = "myserver:/var/www/html"
+CONNECTION_STRINGS = [
+    ":sftp,host=www.example.jp,user=togura,pass=himitsu:/var/www/html",
+    ":webdav,url='https://www.example.jp/dav',pass=himitsu:html",
+    "myserver,pass=himitsu,key_file=/home/togura/key:/var/www/html",
+]
+SAMPLE_YAML = (
+    Path(__file__).resolve().parent.parent
+    / "src/togura/samples/01_departmental_bulletin_paper_oa/jpcoar20.yaml"
+)
 
 
 @pytest.fixture
@@ -19,6 +32,7 @@ def project(tmp_path, monkeypatch):
     (tmp_path / "config.yaml").write_text(
         f"publish_destination: {DESTINATION}\n", encoding="utf-8"
     )
+    (tmp_path / "work").mkdir()
     (tmp_path / "public").mkdir()
     (tmp_path / "public" / "index.html").write_text("", encoding="utf-8")
     return tmp_path
@@ -66,8 +80,8 @@ def test_publish_command(project, args, expected):
     [
         "other:/srv/www",
         "/mnt/webserver/html",
-        ":sftp,host=www.example.jp,user=togura:/var/www/html",
-        ":webdav,url='https://www.example.jp/dav':html",
+        "/mnt/a,b:c/html",
+        *CONNECTION_STRINGS,
     ],
 )
 def test_publish_destination_option(project, destination):
@@ -76,6 +90,67 @@ def test_publish_destination_option(project, destination):
     assert result.exit_code == 0, result.output
     assert command is not None
     assert command[-1] == destination
+    assert "himitsu" not in result.output
+
+
+@pytest.mark.parametrize("destination", CONNECTION_STRINGS)
+def test_publish_connection_string_in_config(project, destination):
+    """設定ファイルの接続文字列は、値を表示せずにエラーにする"""
+    with open(project / "config.yaml", "w", encoding="utf-8") as f:
+        YAML().dump({"publish_destination": destination}, f)
+    result, command = publish()
+    assert result.exit_code == 1
+    assert "接続文字列" in result.output
+    assert "himitsu" not in result.output
+    assert command is None
+
+
+def add_embargoed_entry(project, available):
+    work = project / "work" / "_collection" / "1_article"
+    work.mkdir(parents=True)
+    shutil.copy(SAMPLE_YAML, work / "jpcoar20.yaml")
+    yaml = YAML()
+    entry = yaml.load((work / "jpcoar20.yaml").read_text(encoding="utf-8"))
+    entry["access_rights"] = "embargoed access"
+    entry["date"] = [{"date_type": "Available", "date": available.isoformat()}]
+    with open(work / "jpcoar20.yaml", "w", encoding="utf-8") as f:
+        yaml.dump(entry, f)
+    (project / "public" / "1" / "data").mkdir(parents=True)
+
+
+@pytest.mark.parametrize("args", [[], ["--delete"], ["--dry-run"]])
+def test_publish_embargoed_file(project, args):
+    """エンバーゴ期間中の資料のファイルが残っていれば、アップロードしない"""
+    add_embargoed_entry(project, date.today() + timedelta(days=2))
+    (project / "public/1/data/secret.pdf").write_bytes(b"secret")
+    result, command = publish(*args)
+    assert result.exit_code == 1
+    assert "public/1/data/secret.pdf" in result.output
+    assert command is None
+
+
+def test_publish_embargoed_entry_without_file(project):
+    """エンバーゴ期間中の資料でも、メタデータのみであればアップロードする"""
+    add_embargoed_entry(project, date.today() + timedelta(days=2))
+    result, command = publish()
+    assert result.exit_code == 0, result.output
+    assert command is not None
+
+
+def test_publish_expired_embargo(project):
+    add_embargoed_entry(project, date.today() - timedelta(days=2))
+    (project / "public/1/data/article.pdf").write_bytes(b"article")
+    result, command = publish()
+    assert result.exit_code == 0, result.output
+    assert command is not None
+
+
+def test_publish_without_work(project):
+    (project / "work").rmdir()
+    result, command = publish()
+    assert result.exit_code == 1
+    assert "work" in result.output
+    assert command is None
 
 
 @pytest.mark.parametrize(
@@ -83,14 +158,16 @@ def test_publish_destination_option(project, destination):
     [
         ("", "アップロード先が指定されていません"),
         ("https://togura.example.jp/", "URL"),
-        ("sftp://togura@www.example.jp/var/www/html", "URL"),
+        ("sftp://togura:himitsu@www.example.jp/var/www/html", "URL"),
         ("myserver/var/www/html", "接続先の名前が含まれていません"),
+        ("html/a:b", "接続先の名前が含まれていません"),
     ],
 )
 def test_publish_invalid_destination(project, destination, message):
     result, command = publish("--destination", destination)
     assert result.exit_code == 1
     assert message in result.output
+    assert "himitsu" not in result.output
     assert command is None
 
 

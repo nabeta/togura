@@ -46,11 +46,17 @@ Toguraによるリポジトリの構築処理が完了しました。
 `togura publish`コマンドは、[rclone](https://rclone.org/)を使用して、SFTP・FTP・WebDAV・Amazon S3などに対応したサーバにファイルをアップロードします。
 
 1. [rcloneのWebサイト](https://rclone.org/install/)の手順に沿って、rcloneをインストールします。rcloneがインストールされていない場合、`togura publish`コマンドはエラーになります。
+    - Windowsの場合は、rcloneのWebサイトからZIPファイルをダウンロードして展開し、中にある`rclone.exe`をToguraのフォルダに保存します。または、`winget install Rclone.Rclone`コマンドでインストールすることもできます。
+    - macOS・Linuxの場合は、Toguraのフォルダに保存した`rclone`は使用されません。ターミナルで`rclone version`コマンドを実行できるようにインストールしてください。
 1. 以下のコマンドを実行し、アップロード先のWebサーバを接続先として登録します。サーバのホスト名やユーザ名などは、サーバの管理者におたずねください。パスワードなどの認証情報はrcloneの設定ファイルに保存され、Toguraの設定ファイルには保存されません。
     ```sh
     rclone config
     ```
-1. `togura setup`コマンドを再度実行するか、設定ファイル`config.yaml`を編集し、アップロード先（`publish_destination`）を設定します。`接続先の名前:フォルダ`の形式で、登録した接続先の名前と、Webサーバの公開用のフォルダを指定します。`https://`や`sftp://`で始まるURLは指定できません。
+    Windowsで`rclone.exe`をToguraのフォルダに保存した場合は、PowerShellで以下のように実行します。
+    ```powershell
+    .\rclone config
+    ```
+1. `togura setup`コマンドを再度実行するか、設定ファイル`config.yaml`を編集し、アップロード先（`publish_destination`）を設定します。`接続先の名前:フォルダ`の形式で、登録した接続先の名前と、Webサーバの公開用のフォルダを指定します。`https://`や`sftp://`で始まるURLや、rcloneの[接続文字列](https://rclone.org/docs/#connection-strings)は指定できません（接続文字列は`--destination`でのみ指定できます）。
     ```yaml
     publish_destination: myserver:/var/www/html
     ```
@@ -73,6 +79,8 @@ togura publish --delete
 ```
 
 **`--delete`を指定すると、Webサーバに直接設置した`.htaccess`など、`public`フォルダにないファイルはすべて削除されます。**必ず`--dry-run`を付けて実行し、削除されるファイルを確認してください。残しておきたいファイルは、あらかじめ`public`フォルダにも保存してください。
+
+エンバーゴ期間中の資料のファイルが`public`フォルダに残っている場合、`togura publish`コマンドはアップロードを行わずにエラーで終了します。表示されたファイルを削除し、`togura generate`コマンドを実行してから、再度アップロードしてください。
 
 ### その他の方法によるアップロード
 

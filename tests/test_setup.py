@@ -187,6 +187,20 @@ def test_setup_does_not_show_api_keys(tmp_path, monkeypatch):
     assert "secret" not in result.output
 
 
+def test_setup_does_not_show_destination_password(tmp_path, monkeypatch):
+    """アップロード先にパスワードが含まれている可能性がある場合は、画面に表示しない"""
+    monkeypatch.chdir(tmp_path)
+    for destination in [
+        ":sftp,host=www.example.jp,pass=himitsu:/html",
+        "sftp://togura:himitsu@www.example.jp/html",
+    ]:
+        run_setup(["", "", "", "", "", "", destination])
+        result = run_setup()
+        assert "himitsu" not in result.output
+        config = load_config(tmp_path / "config.yaml")
+        assert config["publish_destination"] == destination
+
+
 def test_setup_keeps_other_config(tmp_path, monkeypatch):
     """質問していない設定（logo_filename など）と、編集したファイルは変更しない"""
     monkeypatch.chdir(tmp_path)
