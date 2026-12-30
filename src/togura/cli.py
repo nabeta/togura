@@ -1,5 +1,6 @@
 import re
 import shutil
+import subprocess
 import sys
 import traceback
 import xml.etree.ElementTree as ET
@@ -83,6 +84,8 @@ DEFAULT_ORGANIZATION = "鳥座大学"
 DEFAULT_BASE_URL = "https://togura.example.jp"
 DEFAULT_JALC_SITE_ID = "SI/togura.dummy"
 DEFAULT_LOGO_FILENAME = "logo.png"
+# publish コマンドのアップロード先の例
+PUBLISH_DESTINATION_EXAMPLE = "myserver:/var/www/html"
 
 
 def copy_missing_files(source: Path, dest: Path) -> None:
@@ -318,6 +321,13 @@ def setup(
         + (f"（初期値: {current_mirador_url}）:" if current_mirador_url else ":"),
         current_mirador_url,
     )
+    current_destination = config.get("publish_destination") or ""
+    publish_destination = ask(
+        "publish コマンドのアップロード先を、rcloneの接続先の名前とフォルダで入力してください"
+        f"（例: {PUBLISH_DESTINATION_EXAMPLE}）。WebサイトのURLではありません。publish コマンドを使用しない場合は、空欄のままでかまいません"
+        + (f"（初期値: {current_destination}）:" if current_destination else ":"),
+        current_destination,
+    )
 
     # 質問していない設定（logo_filename など）は、設定済みの値を残す
     config.update(
@@ -330,6 +340,7 @@ def setup(
             "cinii_api_key": cinii_api_key,
             "jalc_site_id": jalc_site_id,
             "mirador_url": mirador_url,
+            "publish_destination": publish_destination,
         }
     )
     config.setdefault("logo_filename", DEFAULT_LOGO_FILENAME)
@@ -923,6 +934,100 @@ def generate(
                 logger.warning(message)
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
+
+
+def check_publish_destination(destination: str) -> None:
+    """アップロード先がrcloneの形式でなければ、エラーを表示して終了する"""
+    if not destination:
+        exit_with_error(
+            "アップロード先が指定されていません。config.yaml の publish_destination か "
+            f"--destination で、{PUBLISH_DESTINATION_EXAMPLE} のように指定してください。"
+        )
+    # rcloneは sftp://... を「sftp」という名前の接続先とみなすため、URLは受け付けない。
+    # :webdav,url=https://...: のように、接続先の設定の中にURLを含むものは対象外とする
+    if re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", destination):
+        exit_with_error(
+            f"アップロード先にURL（{destination}）は指定できません。"
+            f"rcloneの接続先の名前とフォルダを、{PUBLISH_DESTINATION_EXAMPLE} のように指定してください。"
+        )
+    # 接続先の名前がない場合、rcloneはパソコンの中のフォルダとみなすため、書き間違いを防ぐ
+    if ":" not in destination and not Path(destination).is_absolute():
+        exit_with_error(
+            f"アップロード先（{destination}）に、rcloneの接続先の名前が含まれていません。"
+            f"{PUBLISH_DESTINATION_EXAMPLE} のように指定してください。"
+            "このパソコンのフォルダにコピーする場合は、絶対パスで指定してください。"
+        )
+
+
+@app.command()
+def publish(
+    destination: Annotated[
+        str | None,
+        typer.Option(
+            "--destination",
+            help=f"アップロード先（例: {PUBLISH_DESTINATION_EXAMPLE}）。省略時は config.yaml の publish_destination",
+        ),
+    ] = None,
+    delete: Annotated[
+        bool,
+        typer.Option(
+            "--delete",
+            help="public フォルダにないファイルを、アップロード先から削除する",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="アップロード・削除の対象のファイルを表示するのみで、アップロード先は変更しない",
+        ),
+    ] = False,
+):
+    """
+    公開用のファイルをWebサーバにアップロードします。
+
+    public フォルダの中身を、rclone（https://rclone.org/）を使用してアップロードします。
+    あらかじめrcloneをインストールし、rclone config コマンドで接続先を登録してください。
+    """
+    output_dir = Path.cwd() / "public"
+    if not (Path.cwd() / "config.yaml").is_file():
+        exit_with_error(
+            "設定ファイル config.yaml がありません。togura setup コマンドを実行してください。"
+        )
+    # 空のフォルダを --delete でアップロードして、公開中のファイルをすべて削除することを防ぐ
+    if not (output_dir / "index.html").is_file():
+        exit_with_error(
+            f"公開用のファイル {output_dir / 'index.html'} がありません。togura generate コマンドを実行してください。"
+        )
+    if destination is None:
+        destination = str(Config().publish_destination)
+    destination = destination.strip()
+    check_publish_destination(destination)
+
+    rclone = shutil.which("rclone")
+    if rclone is None:
+        exit_with_error(
+            "rclone がインストールされていません。"
+            "https://rclone.org/install/ の手順に沿ってインストールしてください。"
+        )
+
+    command = [rclone, "sync" if delete else "copy", "--exclude", ".DS_Store"]
+    if dry_run:
+        command.append("--dry-run")
+    command.append("--progress" if sys.stdout.isatty() else "--verbose")
+    command += ["--", str(output_dir), destination]
+    result = subprocess.run(command, check=False)
+    if result.returncode != 0:
+        exit_with_error(
+            f"rclone によるアップロードに失敗しました（終了コード: {result.returncode}）。"
+            "rclone のメッセージを確認して、再度 publish コマンドを実行してください。"
+        )
+    if dry_run:
+        typer.echo(
+            "アップロードの対象を確認しました。アップロード先のファイルは変更していません。"
+        )
+    else:
+        typer.echo(f"{destination} へのアップロードが完了しました。")
 
 
 @app.command()

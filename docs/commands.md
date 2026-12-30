@@ -35,6 +35,20 @@ togura generate [オプション]
 | `--date-from` | ResourceSyncの変更リスト（`changelist.xml`）に含める変更の開始日を、`YYYY-MM-DD`形式で指定します。 |
 | `--accept-changes` | ファイルを意図して置き換え・削除した資料の登録番号を指定し、チェックサムの記録を更新します。複数の資料を指定する場合は、`--accept-changes 1001 --accept-changes 1002`のように繰り返します。 |
 
+## togura publish
+
+公開用のファイルを、[rclone](https://rclone.org/)を使用してWebサーバにアップロードします。詳細は「[リポジトリの公開](publish.md#リポジトリ公開用ファイルのアップロード)」を参照してください。
+
+```sh
+togura publish [オプション]
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `--destination` | アップロード先を`myserver:/var/www/html`の形式で指定します。省略時は`config.yaml`の`publish_destination`です。 |
+| `--delete` | `public`フォルダにないファイルを、アップロード先から削除します。 |
+| `--dry-run` | 対象のファイルの表示のみを行い、アップロード先は変更しません。 |
+
 ## togura work-file create-by-author-id
 
 著者識別子の一覧から資料識別子の一覧を作成します。詳細は「[メタデータの一括作成](import.md)」を参照してください。
