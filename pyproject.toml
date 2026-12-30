@@ -17,7 +17,7 @@ dependencies = [
     "pillow>=13.0.0",
     "pwinput>=1.0.3",
     "pyalex>=0.18",
-    "pytest>=8.4.2",
+    "pytest>=9.0.3",
     "pytest-cov>=7.0.0",
     "python-iso639>=2025.2.18",
     "resync>=2.0.1",
@@ -54,6 +54,12 @@ dev = [
     "ty>=1.5.0",
     "types-lxml>=2026.2.16",
 ]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-config", "--strict-markers"]
+xfail_strict = true
 
 [tool.ty.src]
 include = ["src", "tests/*.py"]
