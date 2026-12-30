@@ -1177,6 +1177,8 @@ def migrate(
     """
     他の機関リポジトリから本文ファイルとメタデータファイルをToguraに移行します。
 
+    資料は、移行元のセット（OAI-PMHの setSpec）ごとのコレクションのフォルダに保存します。
+
     \b
     例: 2025年8月に登録・更新された資料を another フォルダに保存する
       togura migrate --base-url https://another.repo.example.ac.jp/oai \\
