@@ -59,6 +59,8 @@ Toguraは、ターミナル（WindowsのPowerShell、macOSの「ターミナル�
     - JaLCのサイトID: JaLCのサイトIDです。[JaLCの正会員](https://japanlinkcenter.org/top/admission/index.html)がDOIの登録を行う際に必要です。JaLCの正会員でない場合、入力は不要です。
     - MiradorのURL: IIIFビューア[Mirador](https://projectmirador.org/)のURLです。IIIFビューアの機能を使用する場合に指定します。機能を使用しない場合は、空欄でかまいません。
         - 入力例: `https://unpkg.com/mirador@4.3.0/dist/mirador.min.js`
+    - アップロード先: `togura publish`コマンドで公開用のファイルをアップロードする、[rclone](https://rclone.org/)の接続先の名前とフォルダです。WebサイトのURLは指定できません。`togura publish`コマンドを使用しない場合は、空欄でかまいません。詳細は「[リポジトリの公開](publish.md#リポジトリ公開用ファイルのアップロード)」をごらんください。
+        - 入力例: `myserver:/var/www/html`
 
 リポジトリの名称やAPIキーなど、入力した設定を変更したい場合は、再度`togura setup`コマンドを実行してください。再度実行した場合、設定済みの値が初期値として表示されますので、変更しない項目は空欄のままでかまいません。
 

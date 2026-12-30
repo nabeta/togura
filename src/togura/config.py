@@ -53,3 +53,9 @@ class Config:
         """IIIFビューア（Mirador）のJavaScriptのURL。設定されていなければ空文字列"""
         entry = getattr(self, "entry", None) or {}
         return entry.get("mirador_url") or ""
+
+    @property
+    def publish_destination(self):
+        """publish コマンドのアップロード先（rcloneの形式）。設定されていなければ空文字列"""
+        entry = getattr(self, "entry", None) or {}
+        return entry.get("publish_destination") or ""

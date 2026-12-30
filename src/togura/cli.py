@@ -1,5 +1,6 @@
 import re
 import shutil
+import subprocess
 import sys
 import traceback
 import xml.etree.ElementTree as ET
@@ -83,6 +84,8 @@ DEFAULT_ORGANIZATION = "鳥座大学"
 DEFAULT_BASE_URL = "https://togura.example.jp"
 DEFAULT_JALC_SITE_ID = "SI/togura.dummy"
 DEFAULT_LOGO_FILENAME = "logo.png"
+# publish コマンドのアップロード先の例
+PUBLISH_DESTINATION_EXAMPLE = "myserver:/var/www/html"
 
 
 def copy_missing_files(source: Path, dest: Path) -> None:
@@ -318,6 +321,19 @@ def setup(
         + (f"（初期値: {current_mirador_url}）:" if current_mirador_url else ":"),
         current_mirador_url,
     )
+    current_destination = str(config.get("publish_destination") or "")
+    # パスワードが含まれている可能性がある値は、画面に表示しない
+    shown_destination = (
+        "設定済み"
+        if is_url(current_destination) or is_connection_string(current_destination)
+        else current_destination
+    )
+    publish_destination = ask(
+        "publish コマンドのアップロード先を、rcloneの接続先の名前とフォルダで入力してください"
+        f"（例: {PUBLISH_DESTINATION_EXAMPLE}）。WebサイトのURLではありません。publish コマンドを使用しない場合は、空欄のままでかまいません"
+        + (f"（初期値: {shown_destination}）:" if current_destination else ":"),
+        current_destination,
+    )
 
     # 質問していない設定（logo_filename など）は、設定済みの値を残す
     config.update(
@@ -330,6 +346,7 @@ def setup(
             "cinii_api_key": cinii_api_key,
             "jalc_site_id": jalc_site_id,
             "mirador_url": mirador_url,
+            "publish_destination": publish_destination,
         }
     )
     config.setdefault("logo_filename", DEFAULT_LOGO_FILENAME)
@@ -923,6 +940,185 @@ def generate(
                 logger.warning(message)
 
     typer.echo("Toguraによるリポジトリの構築処理が完了しました。")
+
+
+def is_url(destination: str) -> bool:
+    """https://... や sftp://... の形式のURLか"""
+    return re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", destination) is not None
+
+
+def is_connection_string(destination: str) -> bool:
+    """rcloneの接続文字列（:sftp,host=...:/path や myserver,user=...:/path）か
+
+    パスワードなど、接続先の設定を含むことができる https://rclone.org/docs/#connection-strings
+    """
+    # 値に改行が含まれている場合も判定できるよう、DOTALLを指定する
+    return re.match(r":|[^/\\:,]+,.*:", destination, re.DOTALL) is not None
+
+
+def check_publish_destination(destination: str, from_config: bool) -> None:
+    """アップロード先がrcloneの形式でなければ、エラーを表示して終了する
+
+    パスワードが含まれている可能性があるため、エラーにはアップロード先の値を表示しない
+    """
+    if not destination:
+        exit_with_error(
+            "アップロード先が指定されていません。config.yaml の publish_destination か "
+            f"--destination で、{PUBLISH_DESTINATION_EXAMPLE} のように指定してください。"
+        )
+    # rcloneは sftp://... を「sftp」という名前の接続先とみなすため、URLは受け付けない
+    if is_url(destination):
+        exit_with_error(
+            "アップロード先にURLは指定できません。"
+            f"rcloneの接続先の名前とフォルダを、{PUBLISH_DESTINATION_EXAMPLE} のように指定してください。"
+        )
+    if is_connection_string(destination):
+        # 接続文字列はコマンドを実行する設定（ssh など）を含むことができるため、
+        # 他の人が作成した設定ファイルから意図せず実行しないよう、コマンドの引数でのみ受け付ける
+        if from_config:
+            exit_with_error(
+                "config.yaml の publish_destination に、rcloneの接続文字列は指定できません。"
+                "rclone config コマンドで接続先を登録し、"
+                f"{PUBLISH_DESTINATION_EXAMPLE} のように指定してください。"
+            )
+        return
+    # 接続先の名前がない場合、rcloneはパソコンの中のフォルダとみなすため、書き間違いを防ぐ
+    if not re.match(r"[^/\\:]+:", destination) and not Path(destination).is_absolute():
+        exit_with_error(
+            "アップロード先に、rcloneの接続先の名前が含まれていません。"
+            f"{PUBLISH_DESTINATION_EXAMPLE} のように指定してください。"
+            "このパソコンのフォルダにコピーする場合は、絶対パスで指定してください。"
+        )
+
+
+def check_publish_output(data_dir: Path, output_dir: Path) -> list[str]:
+    """公開してはならない可能性があるファイルが公開用のフォルダにあれば、エラーの一覧を返す
+
+    - エンバーゴ期間中の資料のファイル: generate コマンドの実行後にエンバーゴ期間を設定した場合も
+      検出できるよう、出力済みのメタデータではなく work フォルダのメタデータで判定する
+    - work フォルダにない資料のフォルダ: 取り下げた資料か、エンバーゴ期間中の資料かを判定できない
+    """
+    paths = [
+        path
+        for path in collection.walk(data_dir)
+        if path.is_dir() and not collection.is_collection(path)
+    ]
+    with ProgressDisplay() as progress:
+        entries = load_entries(paths, progress)
+    files = [
+        file.relative_to(output_dir.parent).as_posix()
+        for _, entry in entries
+        if embargo.is_under_embargo(entry)
+        for file in sorted((output_dir / entry["id"] / verify.DATA_DIR).rglob("*"))
+        if not file.is_dir() and file.name != ".DS_Store"
+    ]
+    # 利用者が独自に作成したフォルダ（css など）は対象外とし、登録番号のフォルダのみを確認する
+    leftover_dirs = [
+        f"{output_dir.name}/{name}"
+        for name in verify.leftover_entry_dirs(
+            output_dir, {entry["id"] for _, entry in entries}
+        )
+        if re.fullmatch(r"[0-9]+", name)
+    ]
+    errors = []
+    if files:
+        errors.append(
+            "公開用のフォルダに、エンバーゴ期間中の資料のファイルがあるため、アップロードを中止しました。"
+            "以下のファイルを削除し、togura generate コマンドを実行してから、再度 publish コマンドを実行してください。"
+            "すでにアップロードしている場合は、Webサーバからも削除してください。\n"
+            + "\n".join(files)
+        )
+    if leftover_dirs:
+        errors.append(
+            "公開用のフォルダに、work フォルダにない資料のフォルダがあるため、アップロードを中止しました。"
+            "資料を取り下げた場合は、以下のフォルダを削除し、Webサーバからも削除してください。"
+            "公開を続ける場合は、資料のフォルダを work フォルダに戻してください。"
+            "その後、togura generate コマンドを実行してから、再度 publish コマンドを実行してください。\n"
+            + "\n".join(leftover_dirs)
+        )
+    return errors
+
+
+@app.command()
+def publish(
+    destination: Annotated[
+        str | None,
+        typer.Option(
+            "--destination",
+            help=f"アップロード先（例: {PUBLISH_DESTINATION_EXAMPLE}）。省略時は config.yaml の publish_destination",
+        ),
+    ] = None,
+    delete: Annotated[
+        bool,
+        typer.Option(
+            "--delete",
+            help="public フォルダにないファイルを、アップロード先から削除する",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="アップロード・削除の対象のファイルを表示するのみで、アップロード先は変更しない",
+        ),
+    ] = False,
+):
+    """
+    公開用のファイルをWebサーバにアップロードします。
+
+    public フォルダの中身を、rclone（https://rclone.org/）を使用してアップロードします。
+    あらかじめrcloneをインストールし、rclone config コマンドで接続先を登録してください。
+    """
+    data_dir = Path.cwd() / "work"
+    output_dir = Path.cwd() / "public"
+    if not (Path.cwd() / "config.yaml").is_file():
+        exit_with_error(
+            "設定ファイル config.yaml がありません。togura setup コマンドを実行してください。"
+        )
+    if not data_dir.is_dir():
+        exit_with_error(
+            f"フォルダ {data_dir} がありません。Toguraのフォルダで実行しているか確認してください。"
+        )
+    # 空のフォルダを --delete でアップロードして、公開中のファイルをすべて削除することを防ぐ
+    if not (output_dir / "index.html").is_file():
+        exit_with_error(
+            f"公開用のファイル {output_dir / 'index.html'} がありません。togura generate コマンドを実行してください。"
+        )
+    from_config = destination is None
+    if destination is None:
+        destination = str(Config().publish_destination)
+    destination = destination.strip()
+    check_publish_destination(destination, from_config)
+
+    # Windowsでは、PATHのほか、現在のフォルダ（Toguraのフォルダ）に置いた rclone.exe も使用できる
+    rclone = shutil.which("rclone")
+    if rclone is None:
+        exit_with_error(
+            "rclone がインストールされていません。"
+            "https://rclone.org/install/ の手順に沿ってインストールしてください。"
+        )
+
+    exit_if_errors(check_publish_output(data_dir, output_dir))
+
+    command = [rclone, "sync" if delete else "copy", "--exclude", ".DS_Store"]
+    if dry_run:
+        command.append("--dry-run")
+    command.append("--progress" if sys.stdout.isatty() else "--verbose")
+    command += ["--", str(output_dir), destination]
+    result = subprocess.run(command, check=False)
+    if result.returncode != 0:
+        exit_with_error(
+            f"rclone によるアップロードに失敗しました（終了コード: {result.returncode}）。"
+            "rclone のメッセージを確認して、再度 publish コマンドを実行してください。"
+        )
+    if dry_run:
+        typer.echo(
+            "アップロードの対象を確認しました。アップロード先のファイルは変更していません。"
+        )
+    else:
+        # 接続文字列にはパスワードが含まれている可能性があるため、表示しない
+        shown = "" if is_connection_string(destination) else f"{destination} への"
+        typer.echo(f"{shown}アップロードが完了しました。")
 
 
 @app.command()
