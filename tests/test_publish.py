@@ -19,6 +19,7 @@ CONNECTION_STRINGS = [
     ":sftp,host=www.example.jp,user=togura,pass=himitsu:/var/www/html",
     ":webdav,url='https://www.example.jp/dav',pass=himitsu:html",
     "myserver,pass=himitsu,key_file=/home/togura/key:/var/www/html",
+    "myserver,pass=himitsu,ssh='a\nb':/var/www/html",
 ]
 SAMPLE_YAML = (
     Path(__file__).resolve().parent.parent

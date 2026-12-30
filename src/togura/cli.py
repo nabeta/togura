@@ -952,7 +952,8 @@ def is_connection_string(destination: str) -> bool:
 
     パスワードなど、接続先の設定を含むことができる https://rclone.org/docs/#connection-strings
     """
-    return re.match(r":|[^/\\:,]+,.*:", destination) is not None
+    # 値に改行が含まれている場合も判定できるよう、DOTALLを指定する
+    return re.match(r":|[^/\\:,]+,.*:", destination, re.DOTALL) is not None
 
 
 def check_publish_destination(destination: str, from_config: bool) -> None:
