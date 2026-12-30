@@ -47,7 +47,6 @@ Toguraによるリポジトリの構築処理が完了しました。
 
 1. [rcloneのWebサイト](https://rclone.org/install/)の手順に沿って、rcloneをインストールします。rcloneがインストールされていない場合、`togura publish`コマンドはエラーになります。
     - Windowsの場合は、rcloneのWebサイトからZIPファイルをダウンロードして展開し、中にある`rclone.exe`をToguraのフォルダに保存します。または、`winget install Rclone.Rclone`コマンドでインストールすることもできます。
-    - macOS・Linuxの場合は、Toguraのフォルダに保存した`rclone`は使用されません。ターミナルで`rclone version`コマンドを実行できるようにインストールしてください。
 1. 以下のコマンドを実行し、アップロード先のWebサーバを接続先として登録します。サーバのホスト名やユーザ名などは、サーバの管理者におたずねください。パスワードなどの認証情報はrcloneの設定ファイルに保存され、Toguraの設定ファイルには保存されません。
     ```sh
     rclone config
