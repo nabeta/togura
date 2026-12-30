@@ -8,14 +8,18 @@ import time
 from contextlib import closing
 from dataclasses import dataclass
 from logging import INFO, getLogger
+from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx2
+from lxml import etree
 from oaipmh_scythe import Scythe
 from oaipmh_scythe.config import HTTPConfig, RetryConfig
+from oaipmh_scythe.exceptions import OAIPMHException
+from oaipmh_scythe.models import Set
 from ruamel.yaml import YAML
 
-from togura import fixity
+from togura import collection, fixity
 
 logger = getLogger(__name__)
 logger.setLevel(INFO)
@@ -380,13 +384,83 @@ def dir_identifier(identifier: str) -> str:
     return name.lstrip("-._ ") or "unknown"
 
 
-def harvest_records(base_url: str, timeout: float, retries: int, **query):
-    """OAI-PMHの ListRecords で取得した資料を順に返す
+def record_set_specs(record, ns: dict[str, str]) -> list[str]:
+    """資料が属するセット（OAI-PMHのヘッダの setSpec）の一覧
 
-    タイムアウトなどの通信の失敗と、HTTPのステータスコード 429・5xx の場合は、リクエストごとに
-    retries 回まで再試行する。それでも取得できなければ HarvestError を発生させる
+    空の値と重複、およびほかの setSpec の上位の階層（"a:b" に対する "a"）は除く
     """
-    scythe = Scythe(
+    values = [
+        (element.text or "").strip()
+        for element in record.xml.findall("./root:header/root:setSpec", ns)
+    ]
+    specs = [spec for spec in dict.fromkeys(values) if spec.strip(":")]
+    return [
+        spec
+        for spec in specs
+        if not any(other.startswith(f"{spec}:") for other in specs)
+    ]
+
+
+def collection_path(set_spec: str) -> Path:
+    """setSpec に対応するコレクションのフォルダの、export_dir からの相対パス
+
+    setSpec の : は階層の区切りのため、"a:b" は _a/_b とする
+    """
+    # Windowsではフォルダ名の末尾の . と空白が無視されるため、取り除く
+    return Path(
+        *(
+            collection.COLLECTION_PREFIX + dir_identifier(part).rstrip(". ")
+            for part in set_spec.split(":")
+            if part
+        )
+    )
+
+
+def create_collection(export_path: Path, set_spec: str, names: dict[str, str]) -> Path:
+    """setSpec に対応するコレクションのフォルダを上位の階層も含めて作成し、そのパスを返す
+
+    セットの名前（names）がある場合は、コレクションのタイトルとして collection.yaml に保存する。
+    編集した内容を失わないよう、すでにある collection.yaml は変更しない
+    """
+    path = export_path / collection_path(set_spec)
+    path.mkdir(parents=True, exist_ok=True)
+    parts = set_spec.split(":")
+    for depth in range(1, len(parts) + 1):
+        spec = ":".join(parts[:depth])
+        name = names.get(spec)
+        file = export_path / collection_path(spec) / collection.COLLECTION_FILENAME
+        if not name or file.exists():
+            continue
+        # ListSets の応答には言語の情報がないため、ASCIIの文字のみの場合は英語とみなす
+        lang = "en" if name.isascii() else "ja"
+        with open(file, "w", encoding="utf-8") as f:
+            YAML().dump({"title": {lang: name}}, f)
+    return path
+
+
+def select_entry_dir(
+    export_path: Path, name: str, parents: list[Path], existing: list[Path]
+) -> Path:
+    """資料を保存するフォルダを決める。以前に保存したフォルダがあれば、必要に応じて移動する
+
+    name は資料のフォルダ名、parents は保存先の候補のフォルダ（資料が属するコレクション。なければ空）、
+    existing は export_dir の中にある同じ名前の資料のフォルダ
+    """
+    for path in existing:
+        # 資料が属する別のコレクションに手動で移動した場合も、そのフォルダを使用する
+        if not parents or path.parent in parents:
+            return path
+    target = (parents[0] if parents else export_path) / name
+    if existing:
+        # ダウンロード済みのファイルを再利用するため、フォルダごと移動する
+        existing[0].rename(target)
+        logger.info(f"moved {existing[0]} to {target}")
+    return target
+
+
+def oai_client(base_url: str, timeout: float, retries: int) -> Scythe:
+    """OAI-PMHのクライアント。通信の失敗と一時的なサーバのエラーでは、retries 回まで再試行する"""
+    return Scythe(
         base_url,
         http_config=HTTPConfig(timeout=timeout),
         retry_config=RetryConfig(
@@ -397,6 +471,36 @@ def harvest_records(base_url: str, timeout: float, retries: int, **query):
             initial_backoff=DOWNLOAD_RETRY_BACKOFF,
         ),
     )
+
+
+def harvest_set_names(base_url: str, timeout: float, retries: int) -> dict[str, str]:
+    """OAI-PMHの ListSets で取得した、setSpec とセットの名前（setName）の辞書を返す
+
+    名前はコレクションのタイトルにのみ使用するため、取得できない場合は警告を表示して移行を続ける
+    """
+    names: dict[str, str] = {}
+    try:
+        for item in oai_client(base_url, timeout, retries).list_sets():
+            if not isinstance(item, Set):
+                continue
+            name = " ".join((item.setName or "").split())
+            if item.setSpec and name:
+                names[item.setSpec.strip()] = name
+    except (OAIPMHException, httpx2.HTTPError, ValueError, etree.LxmlError) as e:
+        logger.warning(
+            f"移行元のリポジトリからセットの名前を取得できませんでした（{str(e) or type(e).__name__}）。"
+            "名前を取得できなかったコレクションには、タイトルを設定しません"
+        )
+    return names
+
+
+def harvest_records(base_url: str, timeout: float, retries: int, **query):
+    """OAI-PMHの ListRecords で取得した資料を順に返す
+
+    タイムアウトなどの通信の失敗と、HTTPのステータスコード 429・5xx の場合は、リクエストごとに
+    retries 回まで再試行する。それでも取得できなければ HarvestError を発生させる
+    """
+    scythe = oai_client(base_url, timeout, retries)
     try:
         yield from scythe.list_records(**query)
     except httpx2.TimeoutException as e:
@@ -427,6 +531,8 @@ def migrate(
     timeout はOAI-PMHのリクエストのタイムアウト（秒）。資料の一覧を取得できなければ HarvestError を発生させる。
     cc_only が True の場合、クリエイティブ・コモンズ・ライセンスまたは
     パブリックドメインの資料のみを移行し、それ以外の資料はメタデータも保存しない。
+    資料は、属するセット（setSpec）のコレクションのフォルダに保存する。複数のセットに属する場合は、登録番号が
+    重複しないように最初のセットにのみ保存する。セットに属さない資料は export_dir の直下に保存する。
     移行元で変更されていない保存済みのファイルは、force_download が True の場合を除いてダウンロードしない。
     ダウンロードできなかったファイルの一覧を返す
     """
@@ -460,6 +566,15 @@ def migrate(
     }
 
     yaml = YAML()
+
+    export_path = Path(export_dir)
+    # 以前に保存した資料のフォルダ。フォルダ名ごとの一覧
+    existing_dirs: dict[str, list[Path]] = {}
+    if export_path.is_dir():
+        for path in collection.entry_dirs(export_path):
+            existing_dirs.setdefault(path.name, []).append(path)
+    # セットの名前。setSpec のある資料が見つかったときに取得する
+    set_names: dict[str, str] | None = None
 
     for record in records:
         identifier = record.xml.find(".//root:identifier", ns).text.split(":")[-1]
@@ -1622,11 +1737,27 @@ def migrate(
                 r'[<>:"/\\|?*]', "_", " ".join(titles[0]["title"].splitlines())[:50]
             ).strip()
 
-        # export_dir が絶対パスの場合、os.path.join は "." を無視する
-        dir_name = (
-            f"{os.path.join('.', export_dir)}/{dir_identifier(identifier)}_{title}"
+        # 資料が属するコレクションのフォルダを作成する
+        set_specs = record_set_specs(record, ns)
+        if set_specs and set_names is None:
+            set_names = harvest_set_names(base_url, timeout, retries)
+        parents = [
+            create_collection(export_path, set_spec, set_names or {})
+            for set_spec in set_specs
+        ]
+
+        entry_name = f"{dir_identifier(identifier)}_{title}"
+        entry_path = select_entry_dir(
+            export_path, entry_name, parents, existing_dirs.get(entry_name, [])
         )
+        existing_dirs[entry_name] = [entry_path]
+        # export_dir が絶対パスの場合、os.path.join は "." を無視する
+        dir_name = os.path.join(".", entry_path)
         os.makedirs(dir_name, exist_ok=True)
+        if len(set_specs) > 1:
+            logger.info(
+                f"{identifier} は複数のセット（{', '.join(set_specs)}）に属しているため、{dir_name} にのみ保存します"
+            )
 
         # ファイルのダウンロード
         if metadata_only is False and files is not None:
@@ -1663,8 +1794,11 @@ def migrate(
         with open(f"{dir_name}/jpcoar20.yaml", "r+", encoding="utf-8") as file:
             content = file.read()
             file.seek(0, 0)
+            # コレクションの階層の分だけ、schema フォルダまでの階層が深くなる
+            depth = len(entry_path.relative_to(export_path).parts) + 1
             file.write(
-                "# yaml-language-server: $schema=../../schema/jpcoar.json\n\n" + content
+                f"# yaml-language-server: $schema={'../' * depth}schema/jpcoar.json\n\n"
+                + content
             )
         logger.info(f"created {dir_name}/jpcoar20.yaml")
 

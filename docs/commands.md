@@ -123,7 +123,7 @@ togura stats
 
 ## togura migrate
 
-他の機関リポジトリから資料を移行します。詳細は「[他の機関リポジトリからの移行](migrate.md)」を参照してください。
+他の機関リポジトリから資料を移行します。資料は、移行元のsetごとに作成される[コレクション](collections.md)のフォルダに保存します。詳細は「[他の機関リポジトリからの移行](migrate.md)」を参照してください。
 
 ```sh
 togura migrate --base-url URL --export-dir フォルダ [オプション]
