@@ -46,7 +46,7 @@ togura publish [オプション]
 | オプション | 内容 |
 | --- | --- |
 | `--destination` | アップロード先を`myserver:/var/www/html`の形式で指定します。省略時は`config.yaml`の`publish_destination`です。 |
-| `--delete` | `public`フォルダにないファイルを、アップロード先から削除します。 |
+| `--delete` | `public`フォルダにないファイルを、アップロード先から削除します。`.htaccess`は削除しません。 |
 | `--dry-run` | 対象のファイルの表示のみを行い、アップロード先は変更しません。 |
 
 ## togura work-file create-by-author-id

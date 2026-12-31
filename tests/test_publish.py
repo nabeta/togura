@@ -59,11 +59,22 @@ def publish(*args, rclone: str | None = RCLONE, returncode=0):
     ("args", "expected"),
     [
         ([], ["copy", "--exclude", ".DS_Store", "--verbose"]),
-        (["--delete"], ["sync", "--exclude", ".DS_Store", "--verbose"]),
+        (
+            ["--delete"],
+            ["sync", "--filter", "- .DS_Store", "--filter", "- .htaccess", "--verbose"],
+        ),
         (["--dry-run"], ["copy", "--exclude", ".DS_Store", "--dry-run", "--verbose"]),
         (
             ["--delete", "--dry-run"],
-            ["sync", "--exclude", ".DS_Store", "--dry-run", "--verbose"],
+            [
+                "sync",
+                "--filter",
+                "- .DS_Store",
+                "--filter",
+                "- .htaccess",
+                "--dry-run",
+                "--verbose",
+            ],
         ),
     ],
 )
@@ -74,6 +85,24 @@ def test_publish_command(project, args, expected):
     assert command == [RCLONE, *expected, "--", str(project / "public"), DESTINATION]
     message = "変更していません" if "--dry-run" in args else "完了しました"
     assert message in result.output
+
+
+def test_publish_delete_uploads_local_htaccess(project):
+    """public フォルダにある .htaccess は、--delete を指定した場合もアップロードする"""
+    (project / "public" / ".htaccess").write_text("", encoding="utf-8")
+    (project / "public" / "a[1]").mkdir()
+    (project / "public" / "a[1]" / ".htaccess").write_text("", encoding="utf-8")
+    result, command = publish("--delete")
+    assert result.exit_code == 0, result.output
+    assert command is not None
+    filters = [command[i + 1] for i, value in enumerate(command) if value == "--filter"]
+    # 先に一致した条件が優先されるため、.htaccess の除外は最後に指定する
+    assert filters == [
+        "- .DS_Store",
+        "+ /.htaccess",
+        r"+ /a\[1\]/.htaccess",
+        "- .htaccess",
+    ]
 
 
 @pytest.mark.parametrize(
