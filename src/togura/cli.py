@@ -758,7 +758,10 @@ def report_embargoed_files(entries: list[tuple[Path, dict]]) -> None:
         typer.echo(
             f"資料 {path.name} はエンバーゴ期間中のため、ファイルを出力しませんでした。"
         )
-        if not any(embargo.parse_w3cdtf(d) for d in embargo.available_dates(entry)):
+        # restricted access の資料は利用可能日にかかわらず公開しないため、入力を求めない
+        if entry.get("access_rights") == embargo.EMBARGOED_ACCESS and not any(
+            embargo.parse_w3cdtf(d) for d in embargo.available_dates(entry)
+        ):
             logger.warning(
                 f"資料 {path.name} の利用可能日（date_type が Available の date）がないか、"
                 "日付として読み込めないため、エンバーゴ期間の終了を判定できません。"
@@ -991,6 +994,21 @@ def check_publish_destination(destination: str, from_config: bool) -> None:
         )
 
 
+def sync_filters(output_dir: Path) -> list[str]:
+    """アップロード先にのみある .htaccess を削除しないための、rclone sync のオプションを返す
+
+    rclone sync は、除外したファイルをアップロードも削除もしない。public フォルダにある .htaccess は
+    アップロードするため、除外の条件よりも先に指定する https://rclone.org/filtering/
+    """
+    rules = ["- .DS_Store"]
+    for file in sorted(output_dir.rglob(".htaccess")):
+        path = file.relative_to(output_dir).as_posix()
+        # フォルダ名に含まれる、rcloneのパターンの記号をエスケープする
+        rules.append("+ /" + re.sub(r"([\\*?\[\]{}])", r"\\\1", path))
+    rules.append("- .htaccess")
+    return [arg for rule in rules for arg in ("--filter", rule)]
+
+
 def check_publish_output(data_dir: Path, output_dir: Path) -> list[str]:
     """公開してはならない可能性があるファイルが公開用のフォルダにあれば、エラーの一覧を返す
 
@@ -1052,7 +1070,7 @@ def publish(
         bool,
         typer.Option(
             "--delete",
-            help="public フォルダにないファイルを、アップロード先から削除する",
+            help="public フォルダにないファイルを、アップロード先から削除する（.htaccess は削除しない）",
         ),
     ] = False,
     dry_run: Annotated[
@@ -1100,7 +1118,10 @@ def publish(
 
     exit_if_errors(check_publish_output(data_dir, output_dir))
 
-    command = [rclone, "sync" if delete else "copy", "--exclude", ".DS_Store"]
+    if delete:
+        command = [rclone, "sync", *sync_filters(output_dir)]
+    else:
+        command = [rclone, "copy", "--exclude", ".DS_Store"]
     if dry_run:
         command.append("--dry-run")
     command.append("--progress" if sys.stdout.isatty() else "--verbose")

@@ -59,11 +59,22 @@ def publish(*args, rclone: str | None = RCLONE, returncode=0):
     ("args", "expected"),
     [
         ([], ["copy", "--exclude", ".DS_Store", "--verbose"]),
-        (["--delete"], ["sync", "--exclude", ".DS_Store", "--verbose"]),
+        (
+            ["--delete"],
+            ["sync", "--filter", "- .DS_Store", "--filter", "- .htaccess", "--verbose"],
+        ),
         (["--dry-run"], ["copy", "--exclude", ".DS_Store", "--dry-run", "--verbose"]),
         (
             ["--delete", "--dry-run"],
-            ["sync", "--exclude", ".DS_Store", "--dry-run", "--verbose"],
+            [
+                "sync",
+                "--filter",
+                "- .DS_Store",
+                "--filter",
+                "- .htaccess",
+                "--dry-run",
+                "--verbose",
+            ],
         ),
     ],
 )
@@ -74,6 +85,24 @@ def test_publish_command(project, args, expected):
     assert command == [RCLONE, *expected, "--", str(project / "public"), DESTINATION]
     message = "変更していません" if "--dry-run" in args else "完了しました"
     assert message in result.output
+
+
+def test_publish_delete_uploads_local_htaccess(project):
+    """public フォルダにある .htaccess は、--delete を指定した場合もアップロードする"""
+    (project / "public" / ".htaccess").write_text("", encoding="utf-8")
+    (project / "public" / "a[1]").mkdir()
+    (project / "public" / "a[1]" / ".htaccess").write_text("", encoding="utf-8")
+    result, command = publish("--delete")
+    assert result.exit_code == 0, result.output
+    assert command is not None
+    filters = [command[i + 1] for i, value in enumerate(command) if value == "--filter"]
+    # 先に一致した条件が優先されるため、.htaccess の除外は最後に指定する
+    assert filters == [
+        "- .DS_Store",
+        "+ /.htaccess",
+        r"+ /a\[1\]/.htaccess",
+        "- .htaccess",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -106,25 +135,36 @@ def test_publish_connection_string_in_config(project, destination):
     assert command is None
 
 
-def add_embargoed_entry(project, available):
+def add_embargoed_entry(project, available, access_rights="embargoed access"):
     work = project / "work" / "_collection" / "1_article"
     work.mkdir(parents=True)
     shutil.copy(SAMPLE_YAML, work / "jpcoar20.yaml")
     yaml = YAML()
     entry = yaml.load((work / "jpcoar20.yaml").read_text(encoding="utf-8"))
-    entry["access_rights"] = "embargoed access"
+    entry["access_rights"] = access_rights
     entry["date"] = [{"date_type": "Available", "date": available.isoformat()}]
     with open(work / "jpcoar20.yaml", "w", encoding="utf-8") as f:
         yaml.dump(entry, f)
     (project / "public" / "1" / "data").mkdir(parents=True)
 
 
+@pytest.mark.parametrize("access_rights", ["embargoed access", "restricted access"])
 @pytest.mark.parametrize("args", [[], ["--delete"], ["--dry-run"]])
-def test_publish_embargoed_file(project, args):
+def test_publish_embargoed_file(project, args, access_rights):
     """エンバーゴ期間中の資料のファイルが残っていれば、アップロードしない"""
-    add_embargoed_entry(project, date.today() + timedelta(days=2))
+    add_embargoed_entry(project, date.today() + timedelta(days=2), access_rights)
     (project / "public/1/data/secret.pdf").write_bytes(b"secret")
     result, command = publish(*args)
+    assert result.exit_code == 1
+    assert "public/1/data/secret.pdf" in result.output
+    assert command is None
+
+
+def test_publish_restricted_file_after_available_date(project):
+    """restricted access の資料のファイルは、利用可能日を過ぎていてもアップロードしない"""
+    add_embargoed_entry(project, date.today() - timedelta(days=2), "restricted access")
+    (project / "public/1/data/secret.pdf").write_bytes(b"secret")
+    result, command = publish()
     assert result.exit_code == 1
     assert "public/1/data/secret.pdf" in result.output
     assert command is None
