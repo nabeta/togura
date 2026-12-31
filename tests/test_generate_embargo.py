@@ -42,11 +42,22 @@ def files_mentioning_secret(project):  # noqa: F811
 
 
 @pytest.mark.parametrize(
-    "available",
-    [[TOMORROW], [str(TOMORROW)], ["2016-04-01", TOMORROW], [], ["未定"]],
+    ("access_rights", "available"),
+    [
+        ("embargoed access", [TOMORROW]),
+        ("embargoed access", [str(TOMORROW)]),
+        ("embargoed access", ["2016-04-01", TOMORROW]),
+        ("embargoed access", []),
+        ("embargoed access", ["未定"]),
+        ("restricted access", [TOMORROW]),
+        ("restricted access", []),
+        ("restricted access", [TODAY]),
+        ("restricted access", ["2016-04-01"]),
+    ],
 )
-def test_generate_skips_embargoed_files(project, available):  # noqa: F811
-    add_entry(project, "embargoed access", available)
+def test_generate_skips_embargoed_files(project, access_rights, available):  # noqa: F811
+    """restricted access の資料は、利用可能日を過ぎていてもファイルを公開しない"""
+    add_entry(project, access_rights, available)
     result = runner.invoke(app, ["generate"])
     assert result.exit_code == 0, result.output
     assert "資料 1_article はエンバーゴ期間中のため" in result.output
@@ -90,6 +101,13 @@ def test_generate_warns_undeterminable_embargo(project, caplog, available):  # n
     add_entry(project, "embargoed access", available)
     assert runner.invoke(app, ["generate"]).exit_code == 0
     assert "エンバーゴ期間の終了を判定できません" in caplog.text
+
+
+def test_generate_restricted_without_available_date(project, caplog):  # noqa: F811
+    """利用可能日にかかわらず公開しないため、restricted access では利用可能日の入力を求めない"""
+    add_entry(project, "restricted access", [])
+    assert runner.invoke(app, ["generate"]).exit_code == 0
+    assert "利用可能日を入力してください" not in caplog.text
 
 
 def test_generate_warns_leftover_embargoed_file(project, caplog):  # noqa: F811

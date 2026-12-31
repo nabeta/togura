@@ -758,7 +758,10 @@ def report_embargoed_files(entries: list[tuple[Path, dict]]) -> None:
         typer.echo(
             f"資料 {path.name} はエンバーゴ期間中のため、ファイルを出力しませんでした。"
         )
-        if not any(embargo.parse_w3cdtf(d) for d in embargo.available_dates(entry)):
+        # restricted access の資料は利用可能日にかかわらず公開しないため、入力を求めない
+        if entry.get("access_rights") == embargo.EMBARGOED_ACCESS and not any(
+            embargo.parse_w3cdtf(d) for d in embargo.available_dates(entry)
+        ):
             logger.warning(
                 f"資料 {path.name} の利用可能日（date_type が Available の date）がないか、"
                 "日付として読み込めないため、エンバーゴ期間の終了を判定できません。"

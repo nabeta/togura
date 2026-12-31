@@ -106,25 +106,36 @@ def test_publish_connection_string_in_config(project, destination):
     assert command is None
 
 
-def add_embargoed_entry(project, available):
+def add_embargoed_entry(project, available, access_rights="embargoed access"):
     work = project / "work" / "_collection" / "1_article"
     work.mkdir(parents=True)
     shutil.copy(SAMPLE_YAML, work / "jpcoar20.yaml")
     yaml = YAML()
     entry = yaml.load((work / "jpcoar20.yaml").read_text(encoding="utf-8"))
-    entry["access_rights"] = "embargoed access"
+    entry["access_rights"] = access_rights
     entry["date"] = [{"date_type": "Available", "date": available.isoformat()}]
     with open(work / "jpcoar20.yaml", "w", encoding="utf-8") as f:
         yaml.dump(entry, f)
     (project / "public" / "1" / "data").mkdir(parents=True)
 
 
+@pytest.mark.parametrize("access_rights", ["embargoed access", "restricted access"])
 @pytest.mark.parametrize("args", [[], ["--delete"], ["--dry-run"]])
-def test_publish_embargoed_file(project, args):
+def test_publish_embargoed_file(project, args, access_rights):
     """エンバーゴ期間中の資料のファイルが残っていれば、アップロードしない"""
-    add_embargoed_entry(project, date.today() + timedelta(days=2))
+    add_embargoed_entry(project, date.today() + timedelta(days=2), access_rights)
     (project / "public/1/data/secret.pdf").write_bytes(b"secret")
     result, command = publish(*args)
+    assert result.exit_code == 1
+    assert "public/1/data/secret.pdf" in result.output
+    assert command is None
+
+
+def test_publish_restricted_file_after_available_date(project):
+    """restricted access の資料のファイルは、利用可能日を過ぎていてもアップロードしない"""
+    add_embargoed_entry(project, date.today() - timedelta(days=2), "restricted access")
+    (project / "public/1/data/secret.pdf").write_bytes(b"secret")
+    result, command = publish()
     assert result.exit_code == 1
     assert "public/1/data/secret.pdf" in result.output
     assert command is None
